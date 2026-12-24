@@ -266,8 +266,13 @@
       if (!state.demoKlines) state.demoKlines = await loadJson("./demo_data/kline_cache.json").catch(() => ({}));
       const raw = url.replace("/api/v6/kline/", "").split("?")[0];
       const sym = decodeURIComponent(raw).toUpperCase();
-      const candles = state.demoKlines[sym] || Object.values(state.demoKlines)[0] || [];
-      return { symbol: sym, candles, markers: [] };
+      const candles = state.demoKlines[sym] || [];
+      return {
+        symbol: sym,
+        candles,
+        markers: [],
+        note_zh: candles.length ? "开源快照模式：展示该标的近期日K" : "开源快照暂未收录该标的K线，本机运行可实时拉取",
+      };
     }
     if (url === "/api/analyze-custom") {
       throw new Error("开源快照模式下仅支持查看已收录标的；克隆代码在本机运行后可实时抓取全球任意代码！");
@@ -522,7 +527,7 @@
         curve = btRoot.equity_curve_monthly || [];
       } else {
         const reg = btRoot.regional_backtests?.[state.btMarket] || {};
-        metrics = reg.metrics || reg.full_sample_metrics || reg;
+        metrics = reg.metrics?.strategy || reg.metrics || reg;
         curve = reg.equity_curve_monthly || btRoot.equity_curve_monthly || [];
       }
       const kpi = document.getElementById("btKpiGrid");
@@ -734,35 +739,40 @@
   function renderDrawerPayload(detail) {
     state.activeCompanyDetail = detail;
     const c = detail.company || {};
-    const score = c.composite_score ?? detail.scores?.composite_score;
+    const score = c.composite_score ?? c.scores?.composite_score ?? detail.scores?.composite_score;
     document.getElementById("drwTitle").textContent = `${c.name_zh || c.symbol} (${c.symbol || ""})`;
     document.getElementById("drwSub").textContent = `${c.sector_zh || c.sector || "全球资产"} · 综合分 ${fmtNum(score, 1)}`;
 
     const wlBtn = document.getElementById("drwWatchlistBtn");
     wlBtn.textContent = c.in_watchlist ? "★ 已自选" : "☆ 自选";
 
-    const latest = c.latest_price ?? c.latest_close ?? c.last_close ?? c.price ?? detail.realtime?.latest_price;
+    const latest = c.latest_price ?? c.last_close ?? c.latest_close ?? c.price ?? detail.realtime?.latest_price;
     const fc = detail.next_day_forecast || c.next_day_forecast || {};
-    const predPrice = c.next_day_predicted_price ?? fc.predicted_price ?? fc.predicted_next_close;
-    const chgPct = c.day_change_pct ?? c.change_1d_pct ?? 0;
+    const expMove = fc.expected_move_pct ?? fc.expected_return_pct;
+    const predPrice =
+      c.next_day_predicted_price ??
+      fc.predicted_price ??
+      fc.predicted_next_close ??
+      (latest && expMove != null ? latest * (1 + expMove / 100) : null);
+    const chgPct = c.day_change_pct ?? c.technicals?.ret_1d_pct ?? c.change_1d_pct ?? 0;
 
     document.getElementById("drwLatestPrice").textContent = fmtNum(latest, 2);
     document.getElementById("drwLatestPrice").className = `sum-cell-val ${pnlCls(chgPct)}`;
     document.getElementById("drwPredPrice").textContent = predPrice ? `${fmtNum(predPrice, 2)}` : "--";
-    document.getElementById("drwPredPrice").className = `sum-cell-val ${pnlCls(fc.expected_return_pct)}`;
+    document.getElementById("drwPredPrice").className = `sum-cell-val ${pnlCls(expMove)}`;
 
     const action = c.action_code || c.action || "HOLD";
     const strip = document.getElementById("drwActionStrip");
-    strip.innerHTML = `<span>${c.plain_verdict_zh || c.short_tag_zh || fc.summary_zh || "结合多周期均线与风控位执行"}</span>${actionPillHtml(action)}`;
+    strip.innerHTML = `<span>${c.plain_verdict_zh || c.short_tag_zh || fc.short_term_edge_zh || fc.label_zh || "结合多周期均线与风控位执行"}</span>${actionPillHtml(action)}`;
 
     const tp = detail.trade_plan || c.trade_plan || {};
     document.getElementById("drwTradePlanBox").innerHTML = `
-      <div><div class="sum-cell-label">参考止损位</div><div class="sum-cell-val text-bear">${fmtNum(tp.stop_loss ?? tp.stop_loss_price, 2)}</div></div>
-      <div><div class="sum-cell-label">参考目标位</div><div class="sum-cell-val text-bull">${fmtNum(tp.take_profit ?? tp.take_profit_price ?? c.swing_target_price, 2)}</div></div>
+      <div><div class="sum-cell-label">参考止损位</div><div class="sum-cell-val text-bear">${fmtNum(tp.hard_stop_price ?? tp.stop_loss ?? tp.stop_loss_price, 2)}</div></div>
+      <div><div class="sum-cell-label">参考目标位</div><div class="sum-cell-val text-bull">${fmtNum(tp.target_1_price ?? tp.take_profit ?? tp.take_profit_price ?? c.swing_target_price, 2)}</div></div>
     `;
 
     // 大师诊断
-    const masters = detail.masters || [];
+    const masters = detail.masters || c.master_consensus?.votes || [];
     const mSec = document.getElementById("drwMastersSection");
     if (masters.length) {
       mSec.style.display = "block";
@@ -770,9 +780,9 @@
         .map(
           (m) => `
         <div class="quote-tile">
-          <div class="quote-tile-name">${m.name_zh || m.master_id}</div>
-          <div class="quote-tile-price" style="font-size:15px;">${fmtNum(m.score, 0)} 分</div>
-          <div class="quote-tile-meta"><span class="text-muted">${m.verdict_zh || ""}</span></div>
+          <div class="quote-tile-name">${m.name_zh || m.master_name_zh || m.master_id}</div>
+          <div class="quote-tile-price" style="font-size:15px;">${fmtNum(m.score ?? m.fit_score, 0)} 分</div>
+          <div class="quote-tile-meta"><span class="text-muted">${m.verdict_zh || m.stance || ""}</span></div>
         </div>
       `
         )
@@ -784,11 +794,12 @@
     // 财务九宫格
     const f = detail.forensics || c.forensics;
     const fSec = document.getElementById("drwForensicSection");
-    if (f && Array.isArray(f.piotroski_items)) {
+    const fItems = f?.criteria || f?.piotroski_items || [];
+    if (f && Array.isArray(fItems) && fItems.length) {
       fSec.style.display = "block";
-      document.getElementById("drwHealthBadge").textContent = `${f.f_score ?? "--"} / 9`;
-      document.getElementById("drwForensicGrid9").innerHTML = f.piotroski_items
-        .map((it) => `<div class="forensic-cell ${it.passed ? "pass" : ""}"><b>${it.passed ? "✓" : "✕"}</b><br/>${it.label_zh || it.key}</div>`)
+      document.getElementById("drwHealthBadge").textContent = `${f.health_score ?? f.f_score ?? "--"} / ${f.max_score ?? 9}`;
+      document.getElementById("drwForensicGrid9").innerHTML = fItems
+        .map((it) => `<div class="forensic-cell ${it.passed ? "pass" : ""}"><b>${it.passed ? "✓" : "✕"}</b><br/>${it.label_zh || it.name_zh || it.key}</div>`)
         .join("");
       document.getElementById("drwZAndMBox").textContent = `Altman Z-Score: ${fmtNum(f.altman_z, 2)} · Beneish M-Score: ${fmtNum(f.beneish_m, 2)}`;
     } else {
@@ -824,6 +835,8 @@
     const liveBar = document.getElementById("klineLiveBar");
     if (!canvas) return;
     if (!silent && liveBar) {
+      const ctx = canvas.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
       liveBar.innerHTML = tf === "5m"
         ? `<span><span class="pulse-dot"></span>正在加载开盘起动态分时...</span><span></span>`
         : `<span>加载 ${tf} K线中...</span><span></span>`;
@@ -868,6 +881,8 @@
 
     document.querySelectorAll(".tab-view").forEach((sec) => sec.classList.toggle("active", sec.id === `tab-${tabId}`));
     window.scrollTo({ top: 0, behavior: "instant" });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
 
     requestAnimationFrame(() => {
       syncAllGliders(false);

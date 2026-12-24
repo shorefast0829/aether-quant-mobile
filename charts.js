@@ -167,12 +167,14 @@ window.AetherCharts = (() => {
         ctx.fillText(data[idx].date.slice(0, 4), xAt(idx), h - 8);
       }
 
-      // Legend
+      // Legend (Responsive so 390px never clips or collides with right axis)
+      const isNarrowC = w < 440;
+      ctx.font = isNarrowC ? "10px sans-serif" : "11px sans-serif";
       ctx.textAlign = "left";
       ctx.fillStyle = colors.blue;
-      ctx.fillText("● Shiller CAPE (左轴)", pad.l + 6, pad.t + 12);
+      ctx.fillText(isNarrowC ? "● CAPE(左)" : "● Shiller CAPE (左轴)", pad.l + 4, pad.t + 12);
       ctx.fillStyle = colors.warn;
-      ctx.fillText("● 10年期美债收益率 (右轴)", pad.l + 145, pad.t + 12);
+      ctx.fillText(isNarrowC ? "● 美债10Y(右)" : "● 10年期美债收益率 (右轴)", pad.l + (isNarrowC ? 86 : 145), pad.t + 12);
 
       if (hoverIdx !== null && data[hoverIdx]) {
         const hd = data[hoverIdx];
@@ -276,18 +278,19 @@ window.AetherCharts = (() => {
       ctx.lineTo(w - pad.r, cy);
       ctx.stroke();
 
-      // Quadrant Labels
-      ctx.font = "600 12px -apple-system, sans-serif";
+      // Quadrant Labels (Compact on mobile so left/right never collide at center axis)
+      const isNarrowR = w < 440;
+      ctx.font = isNarrowR ? "600 10.5px -apple-system, sans-serif" : "600 12px -apple-system, sans-serif";
       ctx.textAlign = "right";
       ctx.fillStyle = colors.bull;
-      ctx.fillText("领涨象限 LEADING ↗", w - pad.r - 10, pad.t + 18);
+      ctx.fillText(isNarrowR ? "领涨 ↗" : "领涨象限 LEADING ↗", w - pad.r - 8, pad.t + 16);
       ctx.fillStyle = colors.warn;
-      ctx.fillText("走弱象限 WEAKENING ↘", w - pad.r - 10, pad.t + ph - 10);
+      ctx.fillText(isNarrowR ? "走弱 ↘" : "走弱象限 WEAKENING ↘", w - pad.r - 8, pad.t + ph - 8);
       ctx.textAlign = "left";
       ctx.fillStyle = colors.blue;
-      ctx.fillText("↖ 改善象限 IMPROVING", pad.l + 10, pad.t + 18);
+      ctx.fillText(isNarrowR ? "↖ 改善" : "↖ 改善象限 IMPROVING", pad.l + 8, pad.t + 16);
       ctx.fillStyle = colors.bear;
-      ctx.fillText("↙ 落后象限 LAGGING", pad.l + 10, pad.t + ph - 10);
+      ctx.fillText(isNarrowR ? "↙ 落后" : "↙ 落后象限 LAGGING", pad.l + 8, pad.t + ph - 8);
 
       // Axis labels
       ctx.fillStyle = colors.axis;
