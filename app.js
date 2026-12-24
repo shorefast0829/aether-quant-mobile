@@ -12,6 +12,7 @@
     window.location.protocol === "file:";
 
   const state = {
+    apiBase: "",
     isDemoMode: IS_STATIC_HOST,
     dashboard: null,
     activeTab: "cockpit",
@@ -132,7 +133,8 @@
     if (state.isDemoMode) {
       return handleDemoApi(url, options);
     }
-    const res = await fetch(url, {
+    const targetUrl = state.apiBase && url.startsWith("/") ? `${state.apiBase}${url}` : url;
+    const res = await fetch(targetUrl, {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
     });
@@ -906,8 +908,26 @@
     applyThemeAndColors();
     setInterval(updateClockStrip, 1000);
 
-    if (state.isDemoMode) {
-      document.getElementById("dataModeText").textContent = "开源快照模式";
+    if (IS_STATIC_HOST) {
+      // Try connecting live to user's PC backend via Cloudflare HTTPS tunnel defined in live_api.json!
+      try {
+        const cfg = await loadJson(`./live_api.json?t=${Date.now()}`);
+        const base = (cfg?.api_base || "").trim().replace(/\/+$/, "");
+        if (base) {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5000);
+          const ping = await fetch(`${base}/api/auth/status`, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (ping.ok) {
+            state.apiBase = base;
+            state.isDemoMode = false;
+            document.getElementById("dataModeText").textContent = "实时连线本机引擎";
+          }
+        }
+      } catch (_) {}
+      if (state.isDemoMode) {
+        document.getElementById("dataModeText").textContent = "离线快照模式";
+      }
     }
 
     try {
