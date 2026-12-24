@@ -15,7 +15,7 @@
     isDemoMode: IS_STATIC_HOST,
     dashboard: null,
     activeTab: "cockpit",
-    boardMarket: "CN",
+    boardMarket: "US",
     boardDir: "ALL",
     boardCache: {},
     anaSub: "rrg",
@@ -151,7 +151,7 @@
       const saved = JSON.parse(localStorage.getItem("aether_demo_wl") || "null");
       if (Array.isArray(saved) && saved.length) return saved;
     } catch (_) {}
-    return ["NVDA", "AAPL", "0700.HK", "600519.SS"];
+    return ["NVDA", "AAPL", "TSLA", "0700.HK"];
   }
   function saveDemoWatchlist(arr) {
     localStorage.setItem("aether_demo_wl", JSON.stringify(arr));
@@ -194,7 +194,7 @@
         }
         return { symbols: syms };
       }
-      const allBoards = await Promise.all(["CN", "HK", "US"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
+      const allBoards = await Promise.all(["US", "HK"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
       const map = new Map();
       allBoards.forEach((b) => (b.post_market_stocks || b.items || []).forEach((it) => map.set(it.symbol.toUpperCase(), it)));
       const items = syms.map((s) => map.get(s.toUpperCase()) || { symbol: s, name_zh: s, latest_close: null, change_1d_pct: 0, composite_score: 50, action: "HOLD", summary_zh: "开源快照模式：本机运行可抓取任意代码实时行情" });
@@ -245,7 +245,7 @@
     }
     if (url.startsWith("/api/company/")) {
       const sym = decodeURIComponent(url.replace("/api/company/", "")).toUpperCase();
-      const boards = await Promise.all(["CN", "HK", "US"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
+      const boards = await Promise.all(["US", "HK"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
       let found = null;
       boards.forEach((b) => (b.post_market_stocks || b.items || []).forEach((it) => { if (it.symbol.toUpperCase() === sym) found = it; }));
       if (!found) {
@@ -301,7 +301,7 @@
     if (bjEl) bjEl.textContent = `北京时间 ${nowBj}`;
 
     const mkts = state.dashboard?.cn_sessions?.markets || state.dashboard?.indices_and_futures?.sessions?.markets || {};
-    ["CN", "HK", "US"].forEach((k) => {
+    ["HK", "US"].forEach((k) => {
       const m = mkts[k] || {};
       const el = document.getElementById(`clock${k}`);
       if (el) {
@@ -336,7 +336,7 @@
 
     const idxData = d.indices_and_futures || {};
     const idxGroups = idxData.indices || {};
-    const allIndices = [...(idxGroups.CN || []), ...(idxGroups.HK || []), ...(idxGroups.US || [])];
+    const allIndices = [...(idxGroups.US || []), ...(idxGroups.HK || [])];
     const idxGrid = document.getElementById("majorIndicesGrid");
     if (idxGrid) idxGrid.innerHTML = allIndices.map(renderQuoteTile).join("") || `<div class="text-muted">暂无指数数据</div>`;
 
@@ -908,15 +908,6 @@
 
     if (state.isDemoMode) {
       document.getElementById("dataModeText").textContent = "开源快照模式";
-    } else {
-      // 0ms 首屏秒开：先渲染上次缓存快照，同时后台无感刷新实时数据
-      try {
-        const cachedDash = JSON.parse(localStorage.getItem("aether_dash_cache_v7") || "null");
-        if (cachedDash && cachedDash.indices_and_futures) {
-          state.dashboard = cachedDash;
-          renderCockpit();
-        }
-      } catch (_) {}
     }
 
     try {
@@ -926,9 +917,6 @@
       } else {
         const [dash] = await Promise.all([apiFetch("/api/dashboard"), loadAndRenderPortfolio()]);
         state.dashboard = dash;
-        if (!state.isDemoMode) {
-          try { localStorage.setItem("aether_dash_cache_v7", JSON.stringify(dash)); } catch (_) {}
-        }
         renderCockpit();
       }
     } catch (err) {

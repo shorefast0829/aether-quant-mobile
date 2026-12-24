@@ -69,9 +69,8 @@
             <div class="za-balance-hero">
               <div class="za-balance-label" id="bjClockBadge">北京时间 --:--:--</div>
               <h2 class="za-balance-big">全球多空量化</h2>
-              <p class="za-balance-sub" id="portfolioAlertBanner">A股 · 港股 · 美股 · 全球大宗商品期货实时监控</p>
+              <p class="za-balance-sub" id="portfolioAlertBanner">美股 · 港股 · 全球大宗商品期货实时监控</p>
               <div class="session-pill-row">
-                <span id="clockCN" class="pill-badge pill-muted">A股 --</span>
                 <span id="clockHK" class="pill-badge pill-muted">港股 --</span>
                 <span id="clockUS" class="pill-badge pill-muted">美股 --</span>
               </div>
@@ -109,8 +108,8 @@
           <div class="lg-surface">
             <div class="section-head">
               <div>
-                <h3 class="section-title">三大市场大盘指数</h3>
-                <div class="section-sub">点击任意指数看 5m / 日 / 周 / 月 / 年 K线</div>
+                <h3 class="section-title">港美股核心大盘指数</h3>
+                <div class="section-sub">点击任意指数看开盘起分时与多周期 K 线</div>
               </div>
               <button id="refreshHomeQuotesBtn" class="lg-btn lg-btn-sm">⚡ 刷新</button>
             </div>
@@ -151,16 +150,15 @@
           <div class="lg-surface">
             <div class="section-head" style="margin-bottom:8px;">
               <div>
-                <h3 class="section-title">三市场多空选股</h3>
+                <h3 class="section-title">港美股多空选股</h3>
                 <div class="section-sub" id="boardSessionNote">自动按北京时间切换盘中实时 / 盘后适买评估</div>
               </div>
             </div>
-            <input id="boardSearchInput" type="search" class="lg-input" placeholder="搜索代码或名称（NVDA / 茅台 / 腾讯）" />
+            <input id="boardSearchInput" type="search" class="lg-input" placeholder="搜索代码或名称（NVDA / 腾讯 / AAPL）" />
 
             <div class="filter-pills" id="boardMarketTabs" style="margin-top:8px;">
-              <button class="filter-chip active" data-board-mkt="CN">A股精选</button>
+              <button class="filter-chip active" data-board-mkt="US">美股精选</button>
               <button class="filter-chip" data-board-mkt="HK">港股精选</button>
-              <button class="filter-chip" data-board-mkt="US">美股精选</button>
             </div>
 
             <div class="filter-pills" id="boardDirTabs" style="margin-top:2px;">
@@ -181,7 +179,7 @@
             <div class="section-head" style="margin-bottom:8px;">
               <div>
                 <h3 class="section-title">我的自选股看板</h3>
-                <div class="section-sub">支持 A股（600519.SS）、港股（0700.HK）、美股（NVDA）</div>
+                <div class="section-sub">支持任意美股（NVDA / ANT / SNDK）、港股（0700.HK）</div>
               </div>
             </div>
             <div style="display:flex; gap:8px;">
@@ -234,7 +232,6 @@
               <div class="filter-pills" id="btMarketTabs" style="margin-bottom:8px;">
                 <button class="filter-chip active" data-bt-mkt="US">美股 22年</button>
                 <button class="filter-chip" data-bt-mkt="HK">港股 15年</button>
-                <button class="filter-chip" data-bt-mkt="CN">A股 15年</button>
               </div>
               <div id="btKpiGrid" class="quote-grid-2" style="margin-bottom:12px;"></div>
               <div class="chart-box chart-box-tall">
@@ -289,7 +286,7 @@
             </div>
             <form id="customTickerForm" class="form-stack">
               <div style="display:flex; gap:8px;">
-                <input id="customSymbolInput" type="text" class="lg-input" placeholder="如 NVDA / 0700.HK / 600519.SS" required />
+                <input id="customSymbolInput" type="text" class="lg-input" placeholder="如 NVDA / ANT / SNDK / 0700.HK" required />
                 <button id="customAnalyzeBtn" type="submit" class="lg-btn lg-btn-primary">诊股</button>
               </div>
               <div id="customAnalyzeStatus" class="text-muted" style="font-size:11.5px;"></div>
