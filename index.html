@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-color-mode="cn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f5f7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Aether量化" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <title>Aether Quant · 手机端全球多空量化终端</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-top-glow"></div>
+
+  <!-- 桌面端右下角宽屏切换按钮（同 hk-fin-guide） -->
+  <div class="desktop-toolbar">
+    <button id="toggleWideBtn" class="lg-btn">↔ 切换宽屏模式</button>
+  </div>
+
+  <!-- 私人访问密码门禁（仅当后端开启密码时显示） -->
+  <div id="authOverlay" class="auth-overlay">
+    <div class="auth-card">
+      <div class="brand-orb" style="margin:0 auto 12px; width:46px; height:46px; font-size:18px;">AQ</div>
+      <h2 style="margin:0 0 6px; font-size:18px; text-align:center;">Aether 私人量化金库</h2>
+      <p class="text-muted" style="font-size:12.5px; margin:0 0 16px; text-align:center;">已启用服务端 PBKDF2 加密鉴权保护</p>
+      <form id="loginForm" class="form-stack">
+        <input id="loginPasswordInput" type="password" class="lg-input" placeholder="输入私人访问口令..." required />
+        <button type="submit" class="lg-btn lg-btn-primary lg-btn-full">解锁进入终端</button>
+        <div id="loginErrorMsg" class="text-bear" style="font-size:12px; text-align:center; min-height:16px;"></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="phone-stage" id="phoneStage">
+    <div class="app-shell">
+      <!-- 顶部极简吸顶玻璃导航栏（1:1 复刻 hk-fin-guide） -->
+      <header class="lg-header">
+        <div class="header-bar">
+          <div class="brand-cluster">
+            <div class="brand-orb">AQ</div>
+            <div class="brand-titles">
+              <h1>Aether Quant</h1>
+              <div class="brand-sub-pill" id="dataModeBadge">
+                <span class="live-dot"></span>
+                <span id="dataModeText">本机实时引擎</span>
+              </div>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="colorModeBtn" class="icon-pill icon-pill-mint" title="切换红涨绿跌 / 绿涨红跌">红涨</button>
+            <button id="quickSearchBtn" class="icon-pill" title="输入代码即时诊股" aria-label="即时诊股">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+            <button id="themeToggleBtn" class="icon-pill" title="切换浅色 / 深色主题" aria-label="切换主题">🌙</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-body">
+        <!-- ==============================================================
+             1. 首页：大盘指数 · 全球期货 · 宏观周期
+             ============================================================== -->
+        <section id="tab-cockpit" class="tab-view active">
+          <!-- ZA 风格居中 Hero + 4 列薄荷绿圆形金刚区 -->
+          <div class="lg-surface">
+            <div class="za-balance-hero">
+              <div class="za-balance-label" id="bjClockBadge">北京时间 --:--:--</div>
+              <h2 class="za-balance-big">全球多空量化</h2>
+              <p class="za-balance-sub" id="portfolioAlertBanner">A股 · 港股 · 美股 · 全球大宗商品期货实时监控</p>
+              <div class="session-pill-row">
+                <span id="clockCN" class="pill-badge pill-muted">A股 --</span>
+                <span id="clockHK" class="pill-badge pill-muted">港股 --</span>
+                <span id="clockUS" class="pill-badge pill-muted">美股 --</span>
+              </div>
+            </div>
+
+            <div class="za-quick-actions">
+              <button class="za-action-item" data-jump-tab="markets">
+                <span class="za-action-circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                </span>
+                <span>多空选股</span>
+              </button>
+              <button class="za-action-item" data-jump-tab="watchlist">
+                <span class="za-action-circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                </span>
+                <span>我的自选</span>
+              </button>
+              <button class="za-action-item" data-jump-tab="analytics">
+                <span class="za-action-circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                </span>
+                <span>轮动回测</span>
+              </button>
+              <button class="za-action-item" data-jump-tab="portfolio">
+                <span class="za-action-circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </span>
+                <span>模拟持仓</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 三大市场核心大盘指数 -->
+          <div class="lg-surface">
+            <div class="section-head">
+              <div>
+                <h3 class="section-title">三大市场大盘指数</h3>
+                <div class="section-sub">点击任意指数看 5m / 日 / 周 / 月 / 年 K线</div>
+              </div>
+              <button id="refreshHomeQuotesBtn" class="lg-btn lg-btn-sm">⚡ 刷新</button>
+            </div>
+            <div id="majorIndicesGrid" class="quote-grid-2"></div>
+          </div>
+
+          <!-- 全球商品与股指期货 -->
+          <div class="lg-surface">
+            <div class="section-head">
+              <div>
+                <h3 class="section-title">全球核心期货</h3>
+                <div class="section-sub">黄金 · 白银 · 原油 · 铜 · 纳指 · 标普期货</div>
+              </div>
+            </div>
+            <div id="globalFuturesGrid" class="quote-grid-2"></div>
+          </div>
+
+          <!-- 百年宏观周期与估值看板 -->
+          <div class="lg-surface">
+            <div class="section-head">
+              <div>
+                <h3 class="section-title">百年宏观周期与估值</h3>
+                <div class="section-sub" id="macroRegimeSub">Shiller CAPE · 美债利差 · 波动率 VIX</div>
+              </div>
+            </div>
+            <div id="macroKpiGrid" class="quote-grid-2" style="margin-bottom:12px;"></div>
+            <div class="chart-box">
+              <canvas id="centuryChartCanvas" class="chart-canvas"></canvas>
+              <div id="centuryTooltip" class="chart-tooltip"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==============================================================
+             2. 盘中与盘后多空选股（A股 / 港股 / 美股单列卡片流）
+             ============================================================== -->
+        <section id="tab-markets" class="tab-view">
+          <div class="lg-surface">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">三市场多空选股</h3>
+                <div class="section-sub" id="boardSessionNote">自动按北京时间切换盘中实时 / 盘后适买评估</div>
+              </div>
+            </div>
+            <input id="boardSearchInput" type="search" class="lg-input" placeholder="搜索代码或名称（NVDA / 茅台 / 腾讯）" />
+
+            <div class="filter-pills" id="boardMarketTabs" style="margin-top:8px;">
+              <button class="filter-chip active" data-board-mkt="CN">A股精选</button>
+              <button class="filter-chip" data-board-mkt="HK">港股精选</button>
+              <button class="filter-chip" data-board-mkt="US">美股精选</button>
+            </div>
+
+            <div class="filter-pills" id="boardDirTabs" style="margin-top:2px;">
+              <button class="filter-chip active" data-board-dir="ALL">全部信号</button>
+              <button class="filter-chip" data-board-dir="LONG">▲ 看涨做多</button>
+              <button class="filter-chip" data-board-dir="SHORT">▼ 做空/避险</button>
+            </div>
+          </div>
+
+          <div id="marketBoardList" class="stock-card-list"></div>
+        </section>
+
+        <!-- ==============================================================
+             3. 我的自选股中心
+             ============================================================== -->
+        <section id="tab-watchlist" class="tab-view">
+          <div class="lg-surface">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">我的自选股看板</h3>
+                <div class="section-sub">支持 A股（600519.SS）、港股（0700.HK）、美股（NVDA）</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <input id="wlAddInput" type="text" class="lg-input" placeholder="输入代码加入自选，如 AAPL" />
+              <button id="wlAddBtn" class="lg-btn lg-btn-primary">＋ 添加</button>
+            </div>
+          </div>
+          <div id="watchlistCards" class="stock-card-list"></div>
+        </section>
+
+        <!-- ==============================================================
+             4. 11大行业轮动 · 22年策略回测 · 黑天鹅 · 错题复盘
+             ============================================================== -->
+        <section id="tab-analytics" class="tab-view">
+          <div class="lg-surface" style="padding:10px 12px;">
+            <div class="filter-pills" id="analyticsSubTabs">
+              <button class="filter-chip active" data-ana="rrg">行业轮动</button>
+              <button class="filter-chip" data-ana="backtest">策略回测</button>
+              <button class="filter-chip" data-ana="swans">黑天鹅</button>
+              <button class="filter-chip" data-ana="reflection">错题复盘</button>
+            </div>
+          </div>
+
+          <!-- 子页 A：RRG 行业轮动 -->
+          <div id="ana-rrg" class="ana-panel">
+            <div class="lg-surface">
+              <div class="section-head">
+                <div>
+                  <h3 class="section-title">11 大行业相对轮动图 (RRG)</h3>
+                  <div class="section-sub">领涨象限强势追踪 · 滞后象限防踩踏</div>
+                </div>
+              </div>
+              <div class="chart-box chart-box-tall">
+                <canvas id="rrgChartCanvas" class="chart-canvas"></canvas>
+                <div id="rrgTooltip" class="chart-tooltip"></div>
+              </div>
+            </div>
+            <div id="rrgSectorCards" class="stock-card-list" style="margin-top:12px;"></div>
+          </div>
+
+          <!-- 子页 B：22年回测 -->
+          <div id="ana-backtest" class="ana-panel" style="display:none;">
+            <div class="lg-surface">
+              <div class="section-head">
+                <div>
+                  <h3 class="section-title">八大大师叠加 22 年因果回测</h3>
+                  <div class="section-sub">严格无未来函数 · 三阶段样本外验证</div>
+                </div>
+              </div>
+              <div class="filter-pills" id="btMarketTabs" style="margin-bottom:8px;">
+                <button class="filter-chip active" data-bt-mkt="US">美股 22年</button>
+                <button class="filter-chip" data-bt-mkt="HK">港股 15年</button>
+                <button class="filter-chip" data-bt-mkt="CN">A股 15年</button>
+              </div>
+              <div id="btKpiGrid" class="quote-grid-2" style="margin-bottom:12px;"></div>
+              <div class="chart-box chart-box-tall">
+                <canvas id="backtestChartCanvas" class="chart-canvas"></canvas>
+                <div id="backtestTooltip" class="chart-tooltip"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 子页 C：历史黑天鹅 -->
+          <div id="ana-swans" class="ana-panel" style="display:none;">
+            <div id="blackSwanCards" class="stock-card-list"></div>
+          </div>
+
+          <!-- 子页 D：AI 每日错题复盘 -->
+          <div id="ana-reflection" class="ana-panel" style="display:none;">
+            <div class="lg-surface">
+              <div class="section-head">
+                <div>
+                  <h3 class="section-title">每日预测误差自动复盘</h3>
+                  <div class="section-sub" id="reflectionSummarySub">开机自动核对昨日预测与真实涨跌</div>
+                </div>
+                <button id="refreshReflectionBtn" class="lg-btn lg-btn-sm">刷新</button>
+              </div>
+              <div id="reflectionKpiGrid" class="quote-grid-2" style="margin-bottom:10px;"></div>
+              <div id="reflectionNotesList" class="stock-card-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==============================================================
+             5. 模拟持仓 · 即时诊股 · 八大大师百科
+             ============================================================== -->
+        <section id="tab-portfolio" class="tab-view">
+          <!-- 居中资产风总净值看板 -->
+          <div class="lg-surface">
+            <div class="za-balance-hero">
+              <div class="za-balance-label">模拟实盘总净值 (USD等值)</div>
+              <div class="za-balance-big" id="pfTotalEquity">--</div>
+              <p class="za-balance-sub" id="pfTotalPnlSub">本金 -- · 浮盈 --</p>
+            </div>
+            <div id="pfAlertsBox" style="margin-top:8px;"></div>
+          </div>
+
+          <!-- 任意代码即时抓取诊股 -->
+          <div class="lg-surface">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">任意股票即时深度诊股</h3>
+                <div class="section-sub">实时拉取行情、财报与八大大师综合评分</div>
+              </div>
+            </div>
+            <form id="customTickerForm" class="form-stack">
+              <div style="display:flex; gap:8px;">
+                <input id="customSymbolInput" type="text" class="lg-input" placeholder="如 NVDA / 0700.HK / 600519.SS" required />
+                <button id="customAnalyzeBtn" type="submit" class="lg-btn lg-btn-primary">诊股</button>
+              </div>
+              <div id="customAnalyzeStatus" class="text-muted" style="font-size:11.5px;"></div>
+            </form>
+          </div>
+
+          <!-- 快捷模拟开仓 -->
+          <div class="lg-surface">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">模拟快捷记账 / 止盈止损</h3>
+                <div class="section-sub">设置个股止盈止损线，触发即在顶部高亮预警</div>
+              </div>
+            </div>
+            <form id="v6QuickBuyForm" class="form-stack">
+              <div class="form-row-2">
+                <input id="v6BuySymInput" type="text" class="lg-input" placeholder="代码如 NVDA" required />
+                <select id="v6BuyDirSelect" class="lg-select">
+                  <option value="LONG">看涨做多</option>
+                  <option value="SHORT">看跌做空</option>
+                </select>
+              </div>
+              <div class="form-row-2">
+                <input id="v6BuySharesInput" type="number" step="1" min="1" class="lg-input" value="10" placeholder="股数" required />
+                <input id="v6BuyWinPctInput" type="number" step="1" class="lg-input" value="20" placeholder="止盈%" required />
+              </div>
+              <button type="submit" class="lg-btn lg-btn-primary lg-btn-full">＋ 记入模拟持仓</button>
+            </form>
+          </div>
+
+          <!-- 当前持仓卡片列表 -->
+          <div id="pfPositionsList" class="stock-card-list"></div>
+
+          <!-- 八大大师哲学百科入口 -->
+          <div class="lg-surface">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">八大华尔街大师哲学矩阵</h3>
+                <div class="section-sub">点击查看大师核心指标与选股标准</div>
+              </div>
+            </div>
+            <div id="mastersQuickGrid" class="quote-grid-2"></div>
+          </div>
+        </section>
+
+        <footer class="disclaimer-footer">
+          Aether Quant 开源手机端量化终端 · 仅供量化数据分析与学习研究，不构成投资建议。
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- 底部悬浮白玉液态玻璃 5 栏 Dock（1:1 复刻 hk-fin-guide） -->
+  <div class="lg-dock-wrap" id="persistent-dock">
+    <nav class="lg-dock" id="mainDock">
+      <div class="dock-liquid-glider" id="dockGlider"></div>
+      <button class="dock-tab active" data-tab="cockpit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9 9 9"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>
+        <span>大盘</span>
+      </button>
+      <button class="dock-tab" data-tab="markets">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span>选股</span>
+      </button>
+      <button class="dock-tab" data-tab="watchlist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>自选</span>
+      </button>
+      <button class="dock-tab" data-tab="analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <span>轮动回测</span>
+      </button>
+      <button class="dock-tab" data-tab="portfolio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>持仓诊股</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 手机端全屏滑动诊股抽屉 -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="companyDrawer" class="company-drawer">
+    <div class="drawer-header">
+      <div style="min-width:0;">
+        <div id="drwTitle" style="font-size:16.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">--</div>
+        <div id="drwSub" class="text-muted" style="font-size:11.5px; margin-top:2px;">--</div>
+      </div>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button id="drwWatchlistBtn" class="lg-btn lg-btn-sm">☆ 自选</button>
+        <button id="closeDrawerBtn" class="lg-btn lg-btn-sm">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body">
+      <!-- 双价位对比卡：最新价 vs AI 次日预测价 -->
+      <div class="lg-surface" style="padding:13px;">
+        <div class="summary-box-2" style="margin-top:0;">
+          <div>
+            <div class="sum-cell-label">最新成交价</div>
+            <div class="sum-cell-val" id="drwLatestPrice" style="font-size:18px;">--</div>
+          </div>
+          <div>
+            <div class="sum-cell-label">AI 次日预测价</div>
+            <div class="sum-cell-val" id="drwPredPrice" style="font-size:18px;">--</div>
+          </div>
+        </div>
+        <div id="drwActionStrip" class="stock-card-strip strip-mint" style="margin-top:9px;">--</div>
+        <div id="drwTradePlanBox" class="summary-box-2" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- 多周期高清 K 线图 -->
+      <div class="lg-surface" style="padding:13px;">
+        <div class="filter-pills" id="klineTfTabs" style="margin-bottom:8px;">
+          <button class="filter-chip" data-tf="5m">分时5m</button>
+          <button class="filter-chip active" data-tf="1d">日K</button>
+          <button class="filter-chip" data-tf="1w">周K</button>
+          <button class="filter-chip" data-tf="1M">月K</button>
+          <button class="filter-chip" data-tf="1Y">年K</button>
+        </div>
+        <div class="chart-box chart-box-tall">
+          <canvas id="klineCanvas" class="chart-canvas"></canvas>
+          <div id="klineTooltip" class="chart-tooltip"></div>
+        </div>
+      </div>
+
+      <!-- 八大大师评分 -->
+      <div class="lg-surface" id="drwMastersSection" style="padding:13px;">
+        <div class="section-head" style="margin-bottom:8px;">
+          <h4 class="section-title" style="font-size:14.5px;">八大华尔街大师诊断</h4>
+        </div>
+        <div id="drwMastersGrid" class="quote-grid-2"></div>
+      </div>
+
+      <!-- 财务健康九宫格 -->
+      <div class="lg-surface" id="drwForensicSection" style="padding:13px;">
+        <div class="section-head" style="margin-bottom:8px;">
+          <h4 class="section-title" style="font-size:14.5px;">财务健康度九宫格</h4>
+          <span id="drwHealthBadge" class="pill-badge pill-mint">-- / 9</span>
+        </div>
+        <div id="drwForensicGrid9" class="forensic-grid-9"></div>
+        <div id="drwZAndMBox" style="font-size:11.5px; color:var(--text-secondary); margin-top:8px; line-height:1.55;"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 通用居中液态玻璃弹窗 -->
+  <div id="infoModalBackdrop" class="info-modal-backdrop">
+    <div class="info-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--divider-color);">
+        <h3 id="infoModalTitle" style="margin:0; font-size:16.5px; font-weight:800;">详情</h3>
+        <button id="closeInfoModalBtn" class="lg-btn lg-btn-sm">✕ 关闭</button>
+      </div>
+      <div id="infoModalBody" style="font-size:13px; line-height:1.65; color:var(--text-secondary);"></div>
+    </div>
+  </div>
+
+  <script src="./charts.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
