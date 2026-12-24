@@ -742,23 +742,55 @@ window.AetherCharts = (() => {
         ctx.fill();
       });
 
-      // Legend (Dedicated top header strip above pad.t so it never collides with candlesticks or lines) & X Ticks
-      ctx.fillStyle = "#38bdf8";
-      ctx.font = "600 11px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText("— SMA50", pad.l, 15);
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillText("— SMA200", pad.l + 68, 15);
-      ctx.fillStyle = colors.bull;
-      ctx.fillText("▲ 历史多头共振点", pad.l + 146, 15);
-      ctx.fillStyle = colors.bear;
-      ctx.fillText("▼ 历史破位点", pad.l + 262, 15);
+      // Latest ticking price dashed line & live price pill
+      const lastC = slice[slice.length - 1];
+      if (lastC) {
+        const ly = yPrice(lastC.close);
+        const firstOpen = slice[0].open;
+        const isUpSession = lastC.close >= firstOpen;
+        const liveColor = isUpSession ? colors.bull : colors.bear;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = liveColor;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, ly);
+        ctx.lineTo(w - pad.r, ly);
+        ctx.stroke();
+        ctx.restore();
 
+        // Highlighted live price badge on left price axis
+        const pillText = lastC.close.toFixed(2);
+        ctx.fillStyle = liveColor;
+        ctx.beginPath();
+        ctx.roundRect(2, ly - 9, pad.l - 6, 18, 6);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "700 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(pillText, (pad.l - 2) / 2, ly + 3.5);
+      }
+
+      // Legend (Responsive compact strip so 390px mobile never clips)
+      const isNarrow = w < 440;
+      ctx.font = isNarrow ? "600 10px sans-serif" : "600 11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("— 均线5", pad.l, 15);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillText("— 均线20", pad.l + (isNarrow ? 54 : 68), 15);
+      ctx.fillStyle = colors.bull;
+      ctx.fillText(isNarrow ? "▲ 多头" : "▲ 历史多头共振点", pad.l + (isNarrow ? 116 : 146), 15);
+      ctx.fillStyle = colors.bear;
+      ctx.fillText(isNarrow ? "▼ 破位" : "▼ 历史破位点", pad.l + (isNarrow ? 164 : 262), 15);
+
+      // X ticks (3 clean non-overlapping ticks on mobile, 5 on desktop)
       ctx.fillStyle = colors.axis;
-      ctx.font = "11px sans-serif";
-      for (let t = 0; t <= 4; t++) {
-        const idx = Math.round((t / 4) * (slice.length - 1));
-        ctx.textAlign = t === 0 ? "left" : t === 4 ? "right" : "center";
+      ctx.font = "10.5px sans-serif";
+      const xSteps = isNarrow ? 2 : 4;
+      for (let t = 0; t <= xSteps; t++) {
+        const idx = Math.round((t / xSteps) * (slice.length - 1));
+        ctx.textAlign = t === 0 ? "left" : t === xSteps ? "right" : "center";
         ctx.fillText(slice[idx].time, xAt(idx), h - 6);
       }
 

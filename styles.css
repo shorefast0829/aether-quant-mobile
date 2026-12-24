@@ -224,9 +224,10 @@ html, body {
   top: 0;
   z-index: 40;
   padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
-  background: rgba(244, 245, 247, 0.84);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(244, 245, 247, 0.90);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  will-change: transform;
 }
 html[data-theme="dark"] .lg-header {
   background: rgba(11, 14, 20, 0.84);
@@ -605,7 +606,9 @@ html[data-theme="dark"] .text-mint { color: var(--za-green); }
   border-radius: 22px;
   padding: 14px 15px;
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  content-visibility: auto;
+  contain-intrinsic-size: 168px;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .stock-card:active {
   transform: scale(0.985);
@@ -785,11 +788,12 @@ html[data-theme="dark"] .filter-liquid-indicator {
   padding: 5px;
   border-radius: 999px;
   background: var(--glass-bg-dock);
-  backdrop-filter: blur(28px) saturate(195%);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
   border: 1px solid var(--glass-border-dock);
   box-shadow: var(--glass-dock-shadow);
   isolation: isolate;
+  will-change: transform;
 }
 
 .dock-liquid-glider {
@@ -1023,4 +1027,29 @@ html[data-theme="dark"] .dock-tab.active {
   line-height: 1.6;
   color: var(--text-muted);
   padding: 10px 8px 4px;
+}
+
+.intraday-live-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  min-height: 18px;
+}
+.pulse-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--za-green);
+  margin-right: 5px;
+  animation: pulseLive 1.5s infinite;
+}
+@keyframes pulseLive {
+  0% { box-shadow: 0 0 0 0 rgba(0, 196, 125, 0.6); }
+  70% { box-shadow: 0 0 0 6px rgba(0, 196, 125, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 196, 125, 0); }
 }

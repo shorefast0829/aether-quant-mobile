@@ -21,8 +21,9 @@
     anaSub: "rrg",
     btMarket: "US",
     activeCompanyDetail: null,
-    klineTf: "1d",
+    klineTf: "5m",
     klineReqSeq: 0,
+    klineLiveTimer: null,
     demoKlines: null,
     theme: localStorage.getItem("aether_m_theme") || "light",
     colorMode: localStorage.getItem("aether_color_mode") || "cn",
@@ -717,7 +718,15 @@
     }
   }
 
+  function stopKlineLiveTimer() {
+    if (state.klineLiveTimer) {
+      clearInterval(state.klineLiveTimer);
+      state.klineLiveTimer = null;
+    }
+  }
+
   function closeCompanyDrawer() {
+    stopKlineLiveTimer();
     document.getElementById("drawerBackdrop").classList.remove("open");
     document.getElementById("companyDrawer").classList.remove("open");
   }
@@ -786,22 +795,55 @@
       fSec.style.display = "none";
     }
 
-    state.klineTf = "1d";
-    document.querySelectorAll("#klineTfTabs .filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.tf === "1d"));
+    state.klineTf = "5m";
+    document.querySelectorAll("#klineTfTabs .filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.tf === "5m"));
     requestAnimationFrame(() => syncFilterGlider(document.getElementById("klineTfTabs"), false));
-    loadAndDrawKline(c.symbol, "1d");
+    loadAndDrawKline(c.symbol, "5m");
+    setupKlineLivePolling(c.symbol);
   }
 
-  async function loadAndDrawKline(symbol, tf) {
+  function setupKlineLivePolling(symbol) {
+    stopKlineLiveTimer();
+    if (state.klineTf !== "5m" || state.isDemoMode) return;
+    state.klineLiveTimer = setInterval(() => {
+      if (
+        document.getElementById("companyDrawer").classList.contains("open") &&
+        state.klineTf === "5m" &&
+        state.activeCompanyDetail?.company?.symbol === symbol
+      ) {
+        loadAndDrawKline(symbol, "5m", true);
+      } else {
+        stopKlineLiveTimer();
+      }
+    }, 8000);
+  }
+
+  async function loadAndDrawKline(symbol, tf, silent = false) {
     const seq = ++state.klineReqSeq;
     const canvas = document.getElementById("klineCanvas");
+    const liveBar = document.getElementById("klineLiveBar");
     if (!canvas) return;
+    if (!silent && liveBar) {
+      liveBar.innerHTML = tf === "5m"
+        ? `<span><span class="pulse-dot"></span>正在加载开盘起动态分时...</span><span></span>`
+        : `<span>加载 ${tf} K线中...</span><span></span>`;
+    }
     try {
       const res = await apiFetch(`/api/v6/kline/${encodeURIComponent(symbol)}?tf=${tf}`);
       if (seq !== state.klineReqSeq) return;
       const candles = res.candles || res.bars || [];
-      if (res.latest_price != null && document.getElementById("drwLatestPrice").textContent === "--") {
+      if (res.latest_price != null) {
         document.getElementById("drwLatestPrice").textContent = fmtNum(res.latest_price, 2);
+      }
+      if (liveBar) {
+        if (tf === "5m" && res.is_intraday_from_open) {
+          const openTxt = res.open_price != null ? `开盘 ${fmtNum(res.open_price, 2)}` : "";
+          liveBar.innerHTML = `<span><span class="pulse-dot"></span>${res.session_date || "当日"}开盘起 · ${res.granularity_zh || "1分"}动态K线 ${openTxt}</span><span>${res.fetched_at_bj || ""} 更新</span>`;
+        } else if (tf === "5m") {
+          liveBar.innerHTML = `<span>${res.note_zh || "休市期间展示近期日K"}</span><span>${res.fetched_at_bj || ""}</span>`;
+        } else {
+          liveBar.innerHTML = `<span>共 ${candles.length} 根 ${tf} K线</span><span>双指/点击查看详情</span>`;
+        }
       }
       if (candles.length && window.AetherCharts?.renderKlineChart) {
         window.AetherCharts.renderKlineChart(
@@ -810,7 +852,7 @@
           candles,
           res.markers || [],
           state.activeCompanyDetail?.trade_plan || null,
-          Math.min(candles.length, 160)
+          tf === "5m" ? candles.length : Math.min(candles.length, 160)
         );
       }
     } catch (_) {}
@@ -851,6 +893,15 @@
 
     if (state.isDemoMode) {
       document.getElementById("dataModeText").textContent = "开源快照模式";
+    } else {
+      // 0ms 首屏秒开：先渲染上次缓存快照，同时后台无感刷新实时数据
+      try {
+        const cachedDash = JSON.parse(localStorage.getItem("aether_dash_cache_v7") || "null");
+        if (cachedDash && cachedDash.indices_and_futures) {
+          state.dashboard = cachedDash;
+          renderCockpit();
+        }
+      } catch (_) {}
     }
 
     try {
@@ -858,9 +909,12 @@
       if (auth.auth_required && !auth.authenticated) {
         document.getElementById("authOverlay").classList.add("active");
       } else {
-        state.dashboard = await apiFetch("/api/dashboard");
+        const [dash] = await Promise.all([apiFetch("/api/dashboard"), loadAndRenderPortfolio()]);
+        state.dashboard = dash;
+        if (!state.isDemoMode) {
+          try { localStorage.setItem("aether_dash_cache_v7", JSON.stringify(dash)); } catch (_) {}
+        }
         renderCockpit();
-        loadAndRenderPortfolio();
       }
     } catch (err) {
       // 如果本机接口不可达，自动降级到开源快照模式
@@ -971,7 +1025,10 @@
       document.querySelectorAll("#klineTfTabs .filter-chip").forEach((b) => b.classList.toggle("active", b === btn));
       syncFilterGlider(document.getElementById("klineTfTabs"), true);
       const sym = state.activeCompanyDetail?.company?.symbol;
-      if (sym) loadAndDrawKline(sym, state.klineTf);
+      if (sym) {
+        loadAndDrawKline(sym, state.klineTf);
+        setupKlineLivePolling(sym);
+      }
     });
 
     // 自选添加 / 抽屉切换自选

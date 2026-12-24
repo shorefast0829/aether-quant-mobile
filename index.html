@@ -401,13 +401,14 @@
 
       <!-- 多周期高清 K 线图 -->
       <div class="lg-surface" style="padding:13px;">
-        <div class="filter-pills" id="klineTfTabs" style="margin-bottom:8px;">
-          <button class="filter-chip" data-tf="5m">分时5m</button>
-          <button class="filter-chip active" data-tf="1d">日K</button>
+        <div class="filter-pills" id="klineTfTabs" style="margin-bottom:6px;">
+          <button class="filter-chip active" data-tf="5m">分时(开盘起)</button>
+          <button class="filter-chip" data-tf="1d">日K</button>
           <button class="filter-chip" data-tf="1w">周K</button>
           <button class="filter-chip" data-tf="1M">月K</button>
           <button class="filter-chip" data-tf="1Y">年K</button>
         </div>
+        <div id="klineLiveBar" class="intraday-live-bar"></div>
         <div class="chart-box chart-box-tall">
           <canvas id="klineCanvas" class="chart-canvas"></canvas>
           <div id="klineTooltip" class="chart-tooltip"></div>
