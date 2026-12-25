@@ -858,6 +858,11 @@ window.AetherCharts = (() => {
       }
     };
 
+    canvas.style.touchAction = "none";
+    canvas.onpointerdown = (ev) => handlePointer(ev.clientX, ev.clientY);
+    canvas.onpointermove = (ev) => {
+      if (ev.pointerType === "mouse" || ev.buttons > 0) handlePointer(ev.clientX, ev.clientY);
+    };
     canvas.onmousemove = (ev) => handlePointer(ev.clientX, ev.clientY);
     canvas.onclick = (ev) => handlePointer(ev.clientX, ev.clientY);
     canvas.ontouchstart = (ev) => {
@@ -1122,7 +1127,7 @@ window.AetherCharts = (() => {
       ctx.fillStyle = "#00c47d";
       ctx.fillText("━ 当前纳指100", pad.l + 4, 14);
       ctx.fillStyle = "#f97316";
-      ctx.fillText(`━ ${crisisObj.name_zh.slice(0, 12)}`, pad.l + 96, 14);
+      ctx.fillText(`━ ${crisisObj.name_zh.slice(0, 9)}`, pad.l + 96, 14);
 
       if (hoverIdx !== null) {
         const hx = xAt(hoverIdx);
