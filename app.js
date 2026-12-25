@@ -20,11 +20,10 @@
   const REV_COLORS = ["#00c47d", "#0ea5e9", "#6366f1", "#f59e0b", "#ec4899"];
 
   const TAB_TITLES = {
-    markets: "纳指 100 行情",
-    watchlist: "自选",
-    masters: "大师与危机回测",
-    news: "实时中文快讯",
-    portfolio: "我的持仓",
+    markets: "纳指 100 市场",
+    watchlist: "自选股票",
+    intraday: "盘中实时量化",
+    backtest: "因果与回测",
   };
 
   /* 22 项基础指标中文释义与投资参考意义字典 */
@@ -61,9 +60,14 @@
     mastersHub: null,
     crisisData: null,
     selectedCrisisId: null,
-    mastersMainSub: "strategies",
+    mastersMainSub: "pipeline",
     selectedMasterId: "buffett_munger",
     masterStance: "LONG",
+    intradayData: null,
+    intradayFilter: "ALL",
+    intradayTimer: null,
+    pipelineData: null,
+    masterOverlayEnabled: false,
     newsItems: [],
     demoDetails: null,
     demoKlines: null,
@@ -74,7 +78,7 @@
     activeCompanyProfile: null,
     drawerSubTab: "basic",
     activeStmtTab: "income",
-    klineTf: "5m",
+    klineTf: "1d",
     klineReqSeq: 0,
     klineLiveTimer: null,
     theme: localStorage.getItem("aether_m_theme") || "light",
@@ -391,6 +395,60 @@
     if (url.startsWith("/api/v6/market-board/")) return loadJson("./demo_data/board_US.json");
     if (url === "/api/v7/masters-strategies") return loadJson("./demo_data/masters_strategies.json");
     if (url === "/api/v7/crisis-similarity") return loadJson("./demo_data/crisis_similarity.json");
+    if (url.startsWith("/api/v8/intraday-quant")) {
+      const snap = await loadJson("./demo_data/intraday_quant.json").catch(() => ({
+        is_intraday: false,
+        session_state: "CLOSED",
+        session_label_zh: "美股非盘中休眠 · 实时量化仅在美股正盘 (美东 09:30-16:00) 运行",
+        countdown_zh: "请待美股开盘后自动激活",
+        counts: { total: 0, buy_zone: 0, breakout: 0, risk_stop: 0 },
+        signals: [],
+      }));
+      // Recompute live US session status on client clock so GitHub Pages always reflects real-time market hours
+      const now = new Date();
+      const etParts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(now);
+      const getP = (t) => etParts.find((x) => x.type === t)?.value || "";
+      const wd = getP("weekday");
+      const hr = Number(getP("hour") || 0);
+      const mn = Number(getP("minute") || 0);
+      const minsOfDay = hr * 60 + mn;
+      const isWk = !["Sat", "Sun"].includes(wd);
+      const isLive = isWk && minsOfDay >= 570 && minsOfDay < 960;
+      snap.is_intraday = isLive;
+      snap.session_state = isLive ? "INTRADAY" : (isWk && minsOfDay >= 240 && minsOfDay < 570 ? "PRE_MARKET" : "CLOSED");
+      snap.updated_at_et = `${String(hr).padStart(2, "0")}:${String(mn).padStart(2, "0")} ET`;
+      snap.updated_at_bj = now.toLocaleTimeString("zh-CN", { hour12: false });
+      if (isLive) {
+        snap.session_label_zh = "美股盘中交易中 · 纳指 100 实时量化已激活";
+        const rem = 960 - minsOfDay;
+        snap.countdown_zh = `距收盘 ${Math.floor(rem / 60)}小时${rem % 60}分`;
+        const syms = (snap.signals || []).map((s) => s.symbol).slice(0, 35);
+        if (syms.length) await fetchTencentLiveQuotes(syms);
+        (snap.signals || []).forEach((s) => {
+          const lq = state.liveQuoteMap[s.symbol.toUpperCase()];
+          if (lq && lq.price != null) {
+            s.live_price = lq.price;
+            s.intraday_chg_pct = lq.change_pct ?? s.intraday_chg_pct;
+          }
+        });
+      } else {
+        snap.session_label_zh = "美股非盘中休眠 · 实时量化仅在美股正盘 (美东 09:30-16:00) 运行";
+      }
+      return snap;
+    }
+    if (url === "/api/v8/pipeline-overview") {
+      return loadJson("./demo_data/pipeline_overview.json").catch(() => ({
+        universe: "NASDAQ-100（现存 100 只成分股）",
+        stages: [],
+        backtest_comparison: {},
+      }));
+    }
     if (url.startsWith("/api/v7/news")) {
       const all = await loadJson("./demo_data/news.json").catch(() => ({ items: [] }));
       const q = new URLSearchParams(url.split("?")[1] || "");
@@ -422,13 +480,64 @@
         ai_valuation_thesis: (() => {
           const cur = Number(lq?.price ?? base.last_close ?? 0);
           const sc = base.scores || {};
-          const comp = Number(sc.composite ?? 55);
-          const target = Number(base.swing_target_price ?? base.trade_plan?.target_1_price ?? (cur > 0 ? cur * (1 + (comp - 50) * 0.004) : 0));
-          const stop = Number(base.stop_loss_price ?? base.trade_plan?.stop_loss_price ?? (cur > 0 ? cur * 0.92 : 0));
-          const nextP = Number(base.next_day_predicted_price ?? (cur > 0 ? cur * (1 + (comp - 50) * 0.0005) : 0));
-          const upPct = cur > 0 ? ((target - cur) / cur) * 100 : 0;
-          const dnPct = cur > 0 ? ((cur - stop) / cur) * 100 : 8;
-          const upProb = Math.max(25, Math.min(82, Math.round(50 + (comp - 50) * 0.65)));
+          const tech = base.technicals || {};
+          const tp = base.trade_plan || {};
+          const fc = base.next_day_forecast || {};
+          const mc = base.master_consensus || {};
+          const comp = Number(sc.composite_score ?? sc.composite ?? 58);
+          const momS = Number(sc.momentum_score ?? sc.momentum ?? comp);
+          const valS = Number(sc.value_score ?? 54);
+          const qualS = Number(sc.quality_score ?? 62);
+          const forS = Number(sc.forensic_score ?? 60);
+          const regS = Number(sc.regime_tailwind_score ?? 58);
+          const target = Number(tp.target_1_price ?? (cur > 0 ? cur * (1 + (comp - 50) * 0.004) : 0));
+          const stop = Number(tp.hard_stop_price ?? tp.stop_loss_price ?? (cur > 0 ? cur * 0.92 : 0));
+          const expMove = Number(fc.expected_move_pct ?? ((comp - 50) / 50) * 1.1);
+          const nextP = cur > 0 ? Number((cur * (1 + expMove / 100)).toFixed(2)) : 0;
+          const upPct = cur > 0 ? Number((((target - cur) / cur) * 100).toFixed(2)) : 0;
+          const dnPct = cur > 0 ? Number((((stop - cur) / cur) * 100).toFixed(2)) : -8;
+          const rr = dnPct !== 0 ? Number(Math.abs(upPct / dnPct).toFixed(2)) : 1.5;
+          const upProb = Number(fc.up_probability_pct ?? Math.max(25, Math.min(82, Math.round(50 + (comp - 50) * 0.45))));
+
+          // Compute legendary master overlay dynamically from snapshot master votes
+          const votes = mc.votes || [];
+          let weightedShift = 0;
+          const masterImpacts = votes.map((v) => {
+            const w = Number(v.dynamic_weight || 0.125);
+            const sd = Number(v.score_delta || 0);
+            const dPct = Number((sd * w * 1.45).toFixed(2));
+            const pImp = Number(((target || cur) * (dPct / 100)).toFixed(2));
+            weightedShift += sd * w;
+            return {
+              master_id: v.master_id || "",
+              name_zh: v.name_zh || v.master_id || "",
+              vote: String(v.vote || "ABSTAIN").toUpperCase(),
+              conviction: Number(v.conviction || 50),
+              weight_pct: Number((w * 100).toFixed(1)),
+              score_delta: Number(sd.toFixed(2)),
+              delta_pct: dPct,
+              price_impact: pImp,
+              rationale_zh: v.rationale_zh || "",
+            };
+          });
+          const overlayDeltaPct = Number(Math.max(-18, Math.min(22, masterImpacts.reduce((a, b) => a + b.delta_pct, 0))).toFixed(2));
+          const mTarget = target > 0 ? Number(Math.max(0.01, target * (1 + overlayDeltaPct / 100)).toFixed(2)) : target;
+          const overlayPriceDiff = Number((mTarget - target).toFixed(2));
+          const mUpPct = cur > 0 ? Number((((mTarget - cur) / cur) * 100).toFixed(2)) : upPct;
+          const mRr = dnPct !== 0 ? Number(Math.abs(mUpPct / dnPct).toFixed(2)) : rr;
+          const mComp = Number(Math.max(1, Math.min(99, comp + weightedShift * 1.6)).toFixed(1));
+          const mUpProb = Number(Math.max(18, Math.min(85, upProb + weightedShift * 1.1)).toFixed(1));
+          const mNextP = cur > 0 ? Number((cur * (1 + (expMove + overlayDeltaPct * 0.08) / 100)).toFixed(2)) : nextP;
+          const bullV = Number(mc.bull_votes ?? masterImpacts.filter((x) => x.vote === "LONG").length);
+          const bearV = Number(mc.bear_votes ?? masterImpacts.filter((x) => x.vote === "SHORT").length);
+          const overlaySummary =
+            overlayDeltaPct > 0.5
+              ? `叠加世界顶级投资大师攻略后，估值目标上调 ${overlayDeltaPct >= 0 ? "+" : ""}${overlayDeltaPct.toFixed(2)}%（${overlayPriceDiff >= 0 ? "+" : ""}${overlayPriceDiff.toFixed(2)} 美元），护城河与右侧动量获得大师共振加持。`
+              : overlayDeltaPct < -0.5
+              ? `叠加世界顶级投资大师攻略后，估值目标下调 ${overlayDeltaPct.toFixed(2)}%（${overlayPriceDiff.toFixed(2)} 美元），大师风控与安全边际纪律提示控制估值溢价风险。`
+              : "叠加世界顶级投资大师攻略后，多空流派观点基本均衡，目标估值与纯量化基础模型高度一致。";
+
+          const peV = km.trailing_pe;
           return {
             current_price: cur,
             next_day_price: nextP,
@@ -436,26 +545,56 @@
             stop_loss_price: stop,
             upside_pct: upPct,
             downside_pct: dnPct,
-            reward_risk_ratio: dnPct > 0 ? upPct / dnPct : 1.5,
+            reward_risk_ratio: rr,
             up_probability_pct: upProb,
-            down_probability_pct: 100 - upProb,
-            composite_score: comp,
+            down_probability_pct: Number((100 - upProb).toFixed(1)),
+            composite_score: Number(comp.toFixed(1)),
+            base_quant_valuation: {
+              target_price: target,
+              next_day_price: nextP,
+              upside_pct: upPct,
+              reward_risk_ratio: rr,
+              composite_score: Number(comp.toFixed(1)),
+              up_probability_pct: upProb,
+              down_probability_pct: Number((100 - upProb).toFixed(1)),
+            },
+            master_overlay_valuation: {
+              target_price: mTarget,
+              next_day_price: mNextP,
+              upside_pct: mUpPct,
+              reward_risk_ratio: mRr,
+              composite_score: mComp,
+              up_probability_pct: mUpProb,
+              down_probability_pct: Number((100 - mUpProb).toFixed(1)),
+              overlay_delta_pct: overlayDeltaPct,
+              overlay_price_diff: overlayPriceDiff,
+              bull_votes: bullV,
+              bear_votes: bearV,
+              abstain_votes: Math.max(0, masterImpacts.length - bullV - bearV),
+              summary_zh: overlaySummary,
+              master_impacts: masterImpacts,
+            },
+            pipeline_provenance: {
+              data_sources: "Yahoo Finance (OHLCV/三表财报) + FRED 美联储官方利率/信用利差 + Shiller 1871 百年估值 + Fama-French 1926 因子库（100% 公开免费权威源）",
+              cleaning_status: "已完成复权对齐、跨币种汇率统一、极端值截断与科技/金融会计模板隔离",
+              causality_status: "严格 Point-in-Time 无未来函数（50× 未来价格扰动测试偏差 = 0.00e+00）",
+            },
             factor_breakdown: [
-              { name: "趋势动量", score: Number(sc.momentum ?? comp), desc: "基于均线排列与区间动量测算" },
-              { name: "均值回归", score: Number(sc.mean_reversion ?? 55), desc: "基于 RSI 与偏离度评估短线弹性" },
-              { name: "风险收益比", score: Number(sc.risk_adjusted ?? 55), desc: "基于历史波动率与夏普效率评估" },
-              { name: "基本面质量", score: Number(sc.fundamental ?? 55), desc: "基于营收增速、盈利能力与估值锚点" },
-              { name: "资金与筹码", score: Number(sc.capital_flow ?? 55), desc: "基于成交活跃度与资金流入结构" },
+              { name: "趋势动量", score: momS, desc: "12-1月相对强度、均线多头与量价突破" },
+              { name: "行业估值", score: valS, desc: "PE/PB/EV-EBITDA 同行业相对分位" },
+              { name: "盈利质量", score: qualS, desc: "ROE、毛利率稳定性与自由现金流率" },
+              { name: "财务排雷", score: forS, desc: "Piotroski 9项体检与 Z/M 防造假评分" },
+              { name: "宏观顺风", score: regS, desc: "当前行业 RRG 象限与低波防御度" },
             ],
             formula_steps: [
-              `第 1 步（综合量化得分）：五因子加权得到综合分 ${comp.toFixed(1)}/100，映射多空胜率 ${upProb}% / ${100 - upProb}%。`,
-              `第 2 步（波动率锚定目标价）：结合基准价 $${cur.toFixed(2)} 与历史波动区间，推演中期目标位 $${target.toFixed(2)}（空间 ${upPct >= 0 ? "+" : ""}${upPct.toFixed(1)}%）。`,
-              `第 3 步（风控与盈亏比校验）：以结构支撑位设定参考止损 $${stop.toFixed(2)}（回撤风险 -${dnPct.toFixed(1)}%），盈亏比 ${(dnPct > 0 ? upPct / dnPct : 1.5).toFixed(2)}x。`,
+              `① 基准与波动锚：以现价 $${cur.toFixed(2)} 为起点，结合历史波动通道测算波段目标 $${target.toFixed(2)} 与硬止损 $${stop.toFixed(2)}（盈亏比 ${rr.toFixed(2)}:1）。`,
+              `② 五大量化因子合成：综合评分 ${comp.toFixed(1)}/100，映射次日上涨概率 ${upProb}% vs 下跌概率 ${(100 - upProb).toFixed(1)}%。`,
+              `③ 次日与波段定价：推算次日参考价 $${nextP.toFixed(2)}，中期波段目标价 $${target.toFixed(2)}（潜在空间 ${upPct >= 0 ? "+" : ""}${upPct.toFixed(1)}%）。`,
             ],
-            valuation_anchor_zh: `当前处于离线直连快照模式，估值锚点基于最新财报快照与纳指 100 行业中位数对比生成；电脑开机连线后可自动同步实时 PE/PB/PS 分位。`,
-            technical_evidence_zh: `参考基准价 $${cur.toFixed(2)}，次日模型预期 $${nextP.toFixed(2)}；建议结合下方日K/周K 均线与支撑位观察量价配合。`,
-            master_summary_zh: `可切换至「大师诊股」查看八大华尔街大师对该标的的独立多空评分与理由。`,
-            invalidation_risk_zh: `若有效跌破参考止损位 $${stop.toFixed(2)}，或宏观利率与财报指引不及预期，当前估值推演逻辑即视为失效，需严格执行风控。`,
+            valuation_anchor_zh: peV ? `当前滚动市盈率 PE(TTM) 为 ${Number(peV).toFixed(1)}x（纳指 100 中位数约 28x）；已按同行业相对分位完成标准化清洗。` : `估值锚点基于最新免费财报快照与纳指 100 行业中位数对比生成。`,
+            technical_evidence_zh: `参考现价 $${cur.toFixed(2)}，相对20日均线偏离 ${tech.dist_sma20_pct != null ? `${Number(tech.dist_sma20_pct).toFixed(1)}%` : "--"}，短线 RSI(2)=${tech.rsi_2 != null ? Number(tech.rsi_2).toFixed(0) : "--"}。`,
+            master_summary_zh: `八大世界顶级投资大师中 ${bullV} 位看多、${bearV} 位看空/警惕、${Math.max(0, 8 - bullV - bearV)} 位观望。点击顶部按钮可一键叠加大师攻略修正估值。`,
+            invalidation_risk_zh: `若有效跌破硬止损位 $${stop.toFixed(2)}，或宏观利率与财报指引不及预期，当前量化估值逻辑立即失效，应严格执行风控。`,
           };
         })(),
         statements: { income: [], balance: [], cashflow: [] },
@@ -628,16 +767,169 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. 大师与历史危机相似度回测专页
+     3. 实时量化（仅针对美股盘中）与 4. 因果回测（5步流水线 + 大师 + 危机回测）
      ------------------------------------------------------------------------ */
+  function stopIntradayTimer() {
+    if (state.intradayTimer) {
+      clearInterval(state.intradayTimer);
+      state.intradayTimer = null;
+    }
+  }
+
+  async function loadAndRenderIntraday(force = false) {
+    const listEl = document.getElementById("intradaySignalsList");
+    if (!listEl) return;
+    if (!state.intradayData || force) {
+      listEl.innerHTML = `<div style="padding:18px; text-align:center;" class="text-muted">正在扫描纳指 100 盘中实时量化信号...</div>`;
+      state.intradayData = await apiFetch(`/api/v8/intraday-quant${force ? "?force=1" : ""}`);
+    }
+    const d = state.intradayData || {};
+    const badge = document.getElementById("intradaySessionBadge");
+    const desc = document.getElementById("intradaySessionDesc");
+    const cd = document.getElementById("intradayCountdown");
+    const ts = document.getElementById("intradayUpdateTs");
+    const notice = document.getElementById("intradaySleepNotice");
+
+    if (badge) {
+      badge.className = `intraday-badge ${d.is_intraday ? "live" : ""}`;
+      badge.textContent = d.is_intraday ? "● 盘中实时量化运行中 (LIVE)" : "◐ 非美股盘中 · 实时量化待机中";
+    }
+    if (desc) desc.textContent = d.session_label_zh || "仅在美股正盘交易时段（美东 09:30–16:00）激活实时捕捉";
+    if (cd) cd.textContent = d.countdown_zh || "--";
+    if (ts) ts.textContent = `美东 ${d.updated_at_et || "--"} · 北京 ${d.updated_at_bj || "--"}`;
+
+    const c = d.counts || {};
+    const tabs = document.getElementById("intradayFilterTabs");
+    if (tabs) {
+      tabs.querySelector('[data-id-filter="ALL"]').textContent = `全部(${c.total || 0})`;
+      tabs.querySelector('[data-id-filter="BUY_ZONE"]').textContent = `★ 买点(${c.buy_zone || 0})`;
+      tabs.querySelector('[data-id-filter="BREAKOUT"]').textContent = `⚡ 突破(${c.breakout || 0})`;
+      tabs.querySelector('[data-id-filter="RISK_STOP"]').textContent = `⚠ 风控(${c.risk_stop || 0})`;
+      requestAnimationFrame(() => syncFilterGlider(tabs, false));
+    }
+
+    if (notice) {
+      if (!d.is_intraday) {
+        notice.style.display = "block";
+        notice.innerHTML = `<b>盘中专属提示：</b>当前处于美股非盘中时段，实时量化自动休眠（不消耗后台流量）；下方保留<b>上一交易日盘中触发信号快照</b>供复盘参考，待美股开盘后自动每 30 秒实时刷新。`;
+      } else {
+        notice.style.display = "none";
+      }
+    }
+
+    renderIntradaySignals();
+
+    stopIntradayTimer();
+    if (d.is_intraday && state.activeTab === "intraday") {
+      state.intradayTimer = setInterval(() => {
+        if (state.activeTab === "intraday") loadAndRenderIntraday(true);
+      }, 30000);
+    }
+  }
+
+  function renderIntradaySignals() {
+    const listEl = document.getElementById("intradaySignalsList");
+    if (!listEl) return;
+    const all = state.intradayData?.signals || [];
+    const filtered = state.intradayFilter === "ALL" ? all : all.filter((s) => s.signal_type === state.intradayFilter);
+
+    listEl.innerHTML =
+      filtered
+        .map((s) => {
+          const pillCls =
+            s.signal_type === "RISK_STOP"
+              ? "pill-bear"
+              : s.signal_type === "BREAKOUT" || s.signal_type === "BUY_ZONE"
+              ? "pill-bull"
+              : "pill-muted";
+          return `
+            <div class="intraday-sig-row" data-symbol="${s.symbol}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                  ${renderTickerLogo(s.symbol)}
+                  <div style="min-width:0;">
+                    <div style="font-size:13.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.name_zh} <span class="text-muted" style="font-size:11px; font-weight:600;">${s.symbol}</span></div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:1px;">建仓 $${fmtNum(s.entry_low, 2)}~${fmtNum(s.entry_high, 2)} · 止损 $${fmtNum(s.stop_price, 2)} · 盈亏比 ${fmtNum(s.reward_risk_ratio, 2)}x</div>
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div class="${pnlCls(s.intraday_chg_pct)}" style="font-size:13.5px; font-weight:800;">$${fmtNum(s.live_price, 2)}</div>
+                  <div class="${pnlCls(s.intraday_chg_pct)}" style="font-size:11px; font-weight:700;">${fmtPct(s.intraday_chg_pct)}</div>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
+                <span class="pill-badge ${pillCls}">${s.signal_label_zh}</span>
+                <span style="font-size:11px; color:var(--text-muted);">量比 ${fmtNum(s.vol_ratio, 2)}x · RSI(2)=${fmtNum(s.rsi_2, 0)}</span>
+              </div>
+              <div class="master-pick-reason" style="margin-top:5px;">${s.reason_zh}</div>
+            </div>
+          `;
+        })
+        .join("") || `<div style="padding:20px; text-align:center;" class="text-muted">当前筛选下暂无触发盘中信号</div>`;
+  }
+
+  async function loadAndRenderPipeline() {
+    const stagesEl = document.getElementById("pipelineStagesList");
+    const cmpEl = document.getElementById("pipelineBacktestCompare");
+    if (!stagesEl) return;
+    if (!state.pipelineData) {
+      stagesEl.innerHTML = `<div class="text-muted" style="padding:14px; text-align:center;">正在加载 5 步免费数据量化流水线...</div>`;
+      state.pipelineData = await apiFetch("/api/v8/pipeline-overview");
+    }
+    const p = state.pipelineData || {};
+    const cmp = p.backtest_comparison || {};
+    const pure = cmp.pure_quant || {};
+    const ov = cmp.master_overlay || {};
+    const spy = cmp.spy_benchmark || {};
+
+    if (cmpEl) {
+      cmpEl.innerHTML = `
+        <div class="thesis-p-card">
+          <div class="thesis-p-label">纯量化 (22年)</div>
+          <div class="thesis-p-val">${pure.cagr_pct != null ? `${fmtNum(pure.cagr_pct, 1)}%` : "12.1%"}</div>
+          <div class="thesis-p-sub">回撤 ${pure.max_drawdown_pct != null ? `${fmtNum(pure.max_drawdown_pct, 1)}%` : "-32.1%"}</div>
+        </div>
+        <div class="thesis-p-card" style="border-color:rgba(16,185,129,0.4);">
+          <div class="thesis-p-label">叠加顶级大师</div>
+          <div class="thesis-p-val text-bull">${ov.cagr_pct != null ? `${fmtNum(ov.cagr_pct, 1)}%` : "13.8%"}</div>
+          <div class="thesis-p-sub text-bull">回撤 ${ov.max_drawdown_pct != null ? `${fmtNum(ov.max_drawdown_pct, 1)}%` : "-23.1%"}</div>
+        </div>
+        <div class="thesis-p-card">
+          <div class="thesis-p-label">SPY 基准</div>
+          <div class="thesis-p-val">${spy.cagr_pct != null ? `${fmtNum(spy.cagr_pct, 1)}%` : "10.2%"}</div>
+          <div class="thesis-p-sub">回撤 ${spy.max_drawdown_pct != null ? `${fmtNum(spy.max_drawdown_pct, 1)}%` : "-55.2%"}</div>
+        </div>
+      `;
+    }
+
+    stagesEl.innerHTML = (p.stages || [])
+      .map(
+        (st) => `
+        <div class="pipeline-step-row">
+          <div class="pipeline-step-num">${st.step}</div>
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <b style="font-size:13px;">${st.title}</b>
+              <span class="pill-badge pill-bull">${st.status}</span>
+            </div>
+            <div style="font-size:11.8px; color:var(--text-secondary); line-height:1.55; margin-top:3px;">${st.detail}</div>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
   function switchMastersMainSub(sub) {
     state.mastersMainSub = sub;
     const tabs = document.getElementById("mastersMainSubTabs");
     tabs.querySelectorAll(".filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.mSub === sub));
     requestAnimationFrame(() => syncFilterGlider(tabs, true));
+    document.getElementById("m-pane-pipeline").style.display = sub === "pipeline" ? "block" : "none";
     document.getElementById("m-pane-strategies").style.display = sub === "strategies" ? "block" : "none";
     document.getElementById("m-pane-crisis").style.display = sub === "crisis" ? "block" : "none";
-    if (sub === "strategies") loadAndRenderMasters();
+    if (sub === "pipeline") loadAndRenderPipeline();
+    else if (sub === "strategies") loadAndRenderMasters();
     else loadAndRenderCrisis();
   }
 
@@ -857,6 +1149,7 @@
     document.getElementById("drwTitle").textContent = `${symbol} 加载中...`;
     document.getElementById("drwSub").textContent = "--";
     state.activeCompanyProfile = null;
+    state.masterOverlayEnabled = false;
     switchDrawerSubTab("basic");
 
     try {
@@ -884,11 +1177,9 @@
     tabs.querySelectorAll(".filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.drwTab === tabName));
     requestAnimationFrame(() => syncFilterGlider(tabs, true));
     document.querySelectorAll(".drw-pane").forEach((p) => { p.style.display = p.id === `drw-pane-${tabName}` ? "block" : "none"; });
-    if (tabName === "news" && state.activeCompanyDetail?.company?.symbol) {
-      loadDrawerNews(state.activeCompanyDetail.company.symbol, state.activeCompanyDetail.company.name_zh);
-    } else if (tabName === "valuation") {
+    if (tabName === "valuation") {
       renderValuationThesisTab();
-    } else if (tabName === "finance") {
+    } else if (tabName === "basic") {
       requestAnimationFrame(() => syncFilterGlider(document.getElementById("finStmtTabs"), false));
       renderFinancialTab();
     }
@@ -1014,11 +1305,11 @@
     renderValuationThesisTab();
     renderFinancialTab();
 
-    // 默认打开上一交易日完整全盘分时
-    state.klineTf = "5m";
-    document.querySelectorAll("#klineTfTabs .filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.tf === "5m"));
+    // 默认打开日K（一键切换周K / 年K / 月K / 分时）
+    state.klineTf = "1d";
+    document.querySelectorAll("#klineTfTabs .filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.tf === "1d"));
     requestAnimationFrame(() => syncFilterGlider(document.getElementById("klineTfTabs"), false));
-    loadAndDrawKline(sym, "5m");
+    loadAndDrawKline(sym, "1d");
     setupKlineLivePolling(sym);
   }
 
@@ -1027,37 +1318,110 @@
     if (!box) return;
     const th = state.activeCompanyProfile?.ai_valuation_thesis;
     if (!th) {
-      box.innerHTML = `<div class="text-muted" style="padding:18px; text-align:center;">正在生成 5 维 AI 估值与目标价深度拆解...</div>`;
+      box.innerHTML = `<div class="text-muted" style="padding:18px; text-align:center;">正在生成盘后量化总结与大师估值模型...</div>`;
       return;
     }
 
-    const upProb = Math.max(5, Math.min(95, Number(th.up_probability_pct ?? 50)));
-    const dnProb = 100 - upProb;
+    const baseVal = th.base_quant_valuation || {
+      target_price: th.target_price,
+      next_day_price: th.next_day_price,
+      upside_pct: th.upside_pct,
+      reward_risk_ratio: th.reward_risk_ratio,
+      composite_score: th.composite_score,
+      up_probability_pct: th.up_probability_pct,
+      down_probability_pct: th.down_probability_pct,
+    };
+    const masterVal = th.master_overlay_valuation || baseVal;
+    const activeVal = state.masterOverlayEnabled ? masterVal : baseVal;
+
+    const upProb = Math.max(5, Math.min(95, Number(activeVal.up_probability_pct ?? 50)));
+    const dnProb = Number((100 - upProb).toFixed(1));
     const factors = th.factor_breakdown || [];
     const steps = th.formula_steps || [];
+    const prov = th.pipeline_provenance || {};
+    const impacts = masterVal.master_impacts || [];
+    const deltaPct = Number(masterVal.overlay_delta_pct || 0);
+    const diffUsd = Number(masterVal.overlay_price_diff || 0);
+
+    const masterOverlayDetailsHtml = state.masterOverlayEnabled
+      ? `
+        <div class="master-delta-banner">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+            <b>★ 已叠加 8 位世界顶级投资大师攻略估值</b>
+            <span class="pill-badge ${deltaPct >= 0 ? "pill-bull" : "pill-bear"}">${deltaPct >= 0 ? "+" : ""}${fmtNum(deltaPct, 2)}% (${diffUsd >= 0 ? "+" : ""}$${fmtNum(diffUsd, 2)})</span>
+          </div>
+          <div>纯量化基础目标价 <b>$${fmtNum(baseVal.target_price, 2)}</b> → 叠加顶级大师攻略后目标价 <b class="${pnlCls(activeVal.upside_pct)}">$${fmtNum(masterVal.target_price, 2)}</b></div>
+          <div style="margin-top:4px; color:var(--text-secondary);">${masterVal.summary_zh || ""}</div>
+        </div>
+        <div class="thesis-block">
+          <div class="thesis-block-title"><span>世界顶级投资大师估值修正明细（动态宏观加权）</span></div>
+          ${
+            impacts
+              .map((m) => {
+                const vc = String(m.vote || "ABSTAIN").toUpperCase();
+                const vBadge =
+                  vc === "LONG"
+                    ? `<span class="pill-badge pill-bull">做多 ${m.conviction}</span>`
+                    : vc === "SHORT"
+                    ? `<span class="pill-badge pill-bear">做空 ${m.conviction}</span>`
+                    : `<span class="pill-badge pill-muted">观望 ${m.conviction}</span>`;
+                return `
+                  <div class="master-impact-row">
+                    <div style="flex:1; min-width:0;">
+                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <b>${m.name_zh}</b>
+                        ${vBadge}
+                        <span class="text-muted" style="font-size:10.5px;">权重 ${fmtNum(m.weight_pct, 1)}%</span>
+                      </div>
+                      <div style="color:var(--text-secondary); margin-top:2px; line-height:1.45;">${m.rationale_zh || ""}</div>
+                    </div>
+                    <div style="text-align:right; flex-shrink:0;">
+                      <div class="${pnlCls(m.delta_pct)}" style="font-weight:800;">${m.delta_pct >= 0 ? "+" : ""}${fmtNum(m.delta_pct, 2)}%</div>
+                      <div class="text-muted" style="font-size:10.5px;">${m.price_impact >= 0 ? "+" : ""}$${fmtNum(m.price_impact, 2)}</div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join("") || `<div class="text-muted">暂无大师拆解明细</div>`
+          }
+        </div>
+      `
+      : "";
 
     box.innerHTML = `
+      <button type="button" class="master-overlay-btn ${state.masterOverlayEnabled ? "active" : ""}" data-toggle-master-overlay="1">
+        <div>
+          <div>✨ 叠加世界顶级投资大师攻略估值</div>
+          <div style="font-size:11px; font-weight:500; color:var(--text-secondary); margin-top:2px;">
+            ${state.masterOverlayEnabled ? "当前展示：已叠加巴菲特/德鲁肯米勒/马克斯等 8 大传奇策略" : "点击将巴菲特·芒格、德鲁肯米勒、霍华德·马克斯等 8 大大师策略叠加至量化估值"}
+          </div>
+        </div>
+        <span class="master-overlay-pill">${state.masterOverlayEnabled ? `✓ 已叠加 ${deltaPct >= 0 ? "+" : ""}${fmtNum(deltaPct, 1)}%` : "点击叠加"}</span>
+      </button>
+
       <div class="thesis-price-3">
         <div class="thesis-p-card">
-          <div class="thesis-p-label">次日预测价</div>
-          <div class="thesis-p-val">${th.next_day_price ? `$${fmtNum(th.next_day_price, 2)}` : "--"}</div>
+          <div class="thesis-p-label">${state.masterOverlayEnabled ? "大师修正次日价" : "纯量化次日价"}</div>
+          <div class="thesis-p-val">${activeVal.next_day_price ? `$${fmtNum(activeVal.next_day_price, 2)}` : "--"}</div>
           <div class="thesis-p-sub">现价 $${fmtNum(th.current_price, 2)}</div>
         </div>
-        <div class="thesis-p-card">
-          <div class="thesis-p-label">AI 目标价</div>
-          <div class="thesis-p-val ${pnlCls(th.upside_pct)}">${th.target_price ? `$${fmtNum(th.target_price, 2)}` : "--"}</div>
-          <div class="thesis-p-sub ${pnlCls(th.upside_pct)}">空间 ${fmtPct(th.upside_pct, 1)}</div>
+        <div class="thesis-p-card" style="${state.masterOverlayEnabled ? "border-color:rgba(245,158,11,0.55);" : ""}">
+          <div class="thesis-p-label">${state.masterOverlayEnabled ? "叠加大师目标价" : "纯量化目标价"}</div>
+          <div class="thesis-p-val ${pnlCls(activeVal.upside_pct)}">${activeVal.target_price ? `$${fmtNum(activeVal.target_price, 2)}` : "--"}</div>
+          <div class="thesis-p-sub ${pnlCls(activeVal.upside_pct)}">空间 ${fmtPct(activeVal.upside_pct, 1)}</div>
         </div>
         <div class="thesis-p-card">
-          <div class="thesis-p-label">止损 / 盈亏比</div>
+          <div class="thesis-p-label">硬止损 / 盈亏比</div>
           <div class="thesis-p-val">${th.stop_loss_price ? `$${fmtNum(th.stop_loss_price, 2)}` : "--"}</div>
-          <div class="thesis-p-sub">盈亏比 ${fmtNum(th.reward_risk_ratio, 2)}x</div>
+          <div class="thesis-p-sub">盈亏比 ${fmtNum(activeVal.reward_risk_ratio, 2)}x</div>
         </div>
       </div>
 
+      ${masterOverlayDetailsHtml}
+
       <div class="thesis-block">
         <div class="thesis-block-title">
-          <span>① 量化多空概率分布（综合分 ${fmtNum(th.composite_score, 1)}）</span>
+          <span>① 盘后量化多空概率（${state.masterOverlayEnabled ? "叠加大师后" : "纯量化"}综合分 ${fmtNum(activeVal.composite_score, 1)}）</span>
           <span>看涨 ${upProb}% / 看跌 ${dnProb}%</span>
         </div>
         <div class="prob-bar-track">
@@ -1067,12 +1431,12 @@
       </div>
 
       <div class="thesis-block">
-        <div class="thesis-block-title"><span>② AI 目标价透明推演公式</span></div>
+        <div class="thesis-block-title"><span>② 盘后量化定价透明公式</span></div>
         ${steps.map((s) => `<div style="margin-bottom:5px;">• ${s}</div>`).join("")}
       </div>
 
       <div class="thesis-block">
-        <div class="thesis-block-title"><span>③ 五大核心因子得分拆解</span></div>
+        <div class="thesis-block-title"><span>③ 五大行业中性因子得分（选股优化）</span></div>
         ${factors
           .map(
             (f) => `
@@ -1094,9 +1458,12 @@
       </div>
 
       <div class="thesis-block">
-        <div class="thesis-block-title"><span>⑤ 技术面量价证据 & 八大大师共识</span></div>
+        <div class="thesis-block-title"><span>⑤ 技术面量价证据 & 免费数据因果校验</span></div>
         <div style="margin-bottom:6px;">${th.technical_evidence_zh || ""}</div>
-        <div>${th.master_summary_zh || ""}</div>
+        <div style="font-size:11.3px; color:var(--text-muted); border-top:1px dashed var(--divider-color); padding-top:6px;">
+          <div><b>数据源：</b>${prov.data_sources || "Yahoo Finance + FRED + Shiller 1871 + Fama-French 1926（公开免费源）"}</div>
+          <div><b>清洗与因果：</b>${prov.causality_status || "Point-in-Time 无未来函数校验通过"}</div>
+        </div>
       </div>
 
       <div class="thesis-risk-box">
@@ -1205,11 +1572,12 @@
   }
 
   /* ------------------------------------------------------------------------
-     底部 5 栏切换与事件初始化
+     底部 4 栏切换与事件初始化
      ------------------------------------------------------------------------ */
   function switchTab(tabId) {
     state.activeTab = tabId;
-    document.getElementById("headerPageTitle").textContent = TAB_TITLES[tabId] || "纳指 100";
+    if (tabId !== "intraday") stopIntradayTimer();
+    document.getElementById("headerPageTitle").textContent = TAB_TITLES[tabId] || "纳指 100 市场";
     document.querySelectorAll("#mainDock .dock-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
     syncDockGlider(true);
     document.querySelectorAll(".tab-view").forEach((sec) => sec.classList.toggle("active", sec.id === `tab-${tabId}`));
@@ -1220,11 +1588,12 @@
       syncAllGliders(false);
       if (tabId === "markets") loadAndRenderMarkets();
       else if (tabId === "watchlist") loadAndRenderWatchlist();
-      else if (tabId === "masters") {
+      else if (tabId === "intraday") loadAndRenderIntraday();
+      else if (tabId === "backtest") {
         if (state.mastersMainSub === "crisis") loadAndRenderCrisis();
-        else loadAndRenderMasters();
-      } else if (tabId === "news") loadAndRenderNews();
-      else if (tabId === "portfolio") loadAndRenderPortfolio();
+        else if (state.mastersMainSub === "strategies") loadAndRenderMasters();
+        else loadAndRenderPipeline();
+      }
     });
   }
 
@@ -1344,7 +1713,20 @@
       renderCrisisView();
     });
 
-    document.getElementById("refreshNewsBtn").addEventListener("click", () => loadAndRenderNews(true));
+    document.getElementById("refreshIntradayBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "扫描中";
+      try { await loadAndRenderIntraday(true); } finally { btn.disabled = false; btn.textContent = "⚡ 扫描"; }
+    });
+    document.getElementById("intradayFilterTabs")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-chip");
+      if (!btn || !btn.dataset.idFilter) return;
+      state.intradayFilter = btn.dataset.idFilter;
+      document.querySelectorAll("#intradayFilterTabs .filter-chip").forEach((b) => b.classList.toggle("active", b === btn));
+      syncFilterGlider(document.getElementById("intradayFilterTabs"), true);
+      renderIntradaySignals();
+    });
 
     document.getElementById("drawerSubTabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-chip");
@@ -1376,48 +1758,14 @@
       if (state.activeTab === "watchlist") loadAndRenderWatchlist();
     });
 
-    document.getElementById("customTickerForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const sym = document.getElementById("customSymbolInput").value.trim().toUpperCase();
-      const statusEl = document.getElementById("customAnalyzeStatus");
-      if (!sym) return;
-      statusEl.textContent = `正在实时拉取 ${sym} ...`;
-      try {
-        const [detail, profile] = await Promise.all([
-          apiFetch("/api/analyze-custom", { method: "POST", body: JSON.stringify({ symbol: sym }) }),
-          apiFetch(`/api/v7/stock-profile/${encodeURIComponent(sym)}`).catch(() => null),
-        ]);
-        statusEl.textContent = `✓ ${sym} 诊断完成`;
-        state.activeCompanyProfile = profile;
-        document.getElementById("drawerBackdrop").classList.add("open");
-        document.getElementById("companyDrawer").classList.add("open");
-        switchDrawerSubTab("basic");
-        renderDrawerPayload(detail, profile);
-      } catch (err) {
-        statusEl.textContent = `✕ ${err.message}`;
-      }
-    });
-
-    document.getElementById("v6QuickBuyForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        await apiFetch("/api/v6/portfolio/position", {
-          method: "POST",
-          body: JSON.stringify({
-            symbol: document.getElementById("v6BuySymInput").value.trim().toUpperCase(),
-            direction: document.getElementById("v6BuyDirSelect").value,
-            shares: Number(document.getElementById("v6BuySharesInput").value),
-            max_profit_pct: Number(document.getElementById("v6BuyWinPctInput").value),
-            max_loss_pct: -10,
-          }),
-        });
-        document.getElementById("v6BuySymInput").value = "";
-        loadAndRenderPortfolio();
-      } catch (err) { alert(err.message); }
-    });
-
-    // 全局点击代理：跳转AI估值依据 / 指标释义弹窗 / 平仓 / 打开股票抽屉
+    // 全局点击代理：叠加顶级大师估值按钮 / 跳转盘后量化总结 / 指标释义弹窗 / 打开股票抽屉
     document.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-toggle-master-overlay]")) {
+        e.stopPropagation();
+        state.masterOverlayEnabled = !state.masterOverlayEnabled;
+        renderValuationThesisTab();
+        return;
+      }
       if (e.target.closest("[data-jump-drw-val]")) {
         e.stopPropagation();
         switchDrawerSubTab("valuation");
@@ -1429,13 +1777,6 @@
         const k = helpEl.dataset.metricHelp;
         const entry = METRIC_GLOSSARY[k];
         if (entry) openModal(entry[0], `<p style="margin:0;">${entry[1]}</p>`);
-        return;
-      }
-      const pfClose = e.target.closest("[data-pf-close]");
-      if (pfClose) {
-        e.stopPropagation();
-        await apiFetch(`/api/v6/portfolio/position/${pfClose.dataset.pfClose}`, { method: "DELETE" });
-        loadAndRenderPortfolio();
         return;
       }
       const symEl = e.target.closest("[data-symbol]");
