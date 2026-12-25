@@ -473,7 +473,7 @@
       .slice(0, 4)
       .map((it) => {
         const m = mergeLive(it.symbol, it.price, it.change_1d_pct);
-        const shortName = (it.name_zh || it.symbol).replace("指数", "").replace("恐慌", "VIX");
+        const shortName = it.symbol === "^VIX" ? "VIX恐慌" : (it.name_zh || it.symbol).replace("指数", "");
         return `
           <div class="index-mini-card" data-symbol="${it.symbol}">
             <div class="index-mini-name">${shortName}</div>
