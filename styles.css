@@ -1058,3 +1058,214 @@ html[data-theme="dark"] .dock-tab.active {
   70% { box-shadow: 0 0 0 6px rgba(0, 196, 125, 0); }
   100% { box-shadow: 0 0 0 0 rgba(0, 196, 125, 0); }
 }
+
+
+/* ==========================================================================
+   v7.2 高密度 ZA Bank 单行股票列表（一屏可见 9~10 只）+ 独立大师/新闻 + 4Tab 详情
+   ========================================================================== */
+.index-strip-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.index-mini-card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 8px 6px;
+  text-align: center;
+  cursor: pointer;
+}
+.index-mini-card:active { transform: scale(0.96); }
+.index-mini-name { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.index-mini-price { font-size: 12.5px; font-weight: 800; margin-top: 2px; }
+.index-mini-chg { font-size: 10.5px; font-weight: 700; margin-top: 1px; }
+
+.stock-rows-card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  border-radius: 20px;
+  padding: 4px 0;
+  overflow: hidden;
+}
+.list-col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 14px 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stock-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--divider-color);
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 56px;
+  transition: background 0.14s ease;
+}
+.stock-row:last-child { border-bottom: none; }
+.stock-row:active { background: var(--bg-card-subtle); }
+
+.row-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.ticker-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+.row-name-wrap { min-width: 0; }
+.row-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+.row-sym {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-spark {
+  width: 64px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.row-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.chg-pill-solid {
+  min-width: 78px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+  text-align: right;
+  line-height: 1.25;
+}
+.chg-pill-bull { background: var(--bull); }
+.chg-pill-bear { background: var(--bear); }
+.chg-pill-flat { background: #8a94a6; }
+.row-sub-price {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* 独立大师策略专页 */
+.master-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.master-card {
+  background: var(--bg-card);
+  border: 1.5px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  border-radius: 18px;
+  padding: 11px 12px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.master-card:active { transform: scale(0.97); }
+.master-card.active {
+  border-color: var(--za-green);
+  background: var(--za-green-soft);
+}
+.master-card-name { font-size: 13.5px; font-weight: 800; color: var(--text-primary); }
+.master-card-style { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.master-counts-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+.master-pick-item {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--divider-color);
+  cursor: pointer;
+}
+.master-pick-item:last-child { border-bottom: none; }
+.master-pick-reason {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--bg-card-subtle);
+  padding: 7px 10px;
+  border-radius: 10px;
+}
+
+/* 新闻列表 */
+.news-item {
+  display: block;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--divider-color);
+  text-decoration: none;
+  color: inherit;
+}
+.news-item:last-child { border-bottom: none; }
+.news-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.42;
+}
+.news-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 个股详情页 2 列清爽基础参数表（1:1 复刻图 2） */
+.kv-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  padding: 4px 2px;
+}
+.kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--divider-color);
+}
+.kv-k { color: var(--text-muted); }
+.kv-v { font-weight: 700; color: var(--text-primary); }
