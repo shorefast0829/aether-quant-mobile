@@ -966,6 +966,11 @@ html[data-theme="dark"] .dock-tab.active {
   gap: 12px;
 }
 
+.drawer-body > .lg-surface {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
 /* 财务九宫格 */
 .forensic-grid-9 {
   display: grid;
