@@ -35,7 +35,7 @@
 
   <div class="phone-stage" id="phoneStage">
     <div class="app-shell">
-      <!-- 顶部极简吸顶玻璃栏（1:1 复刻图 1） -->
+      <!-- 顶部极简吸顶玻璃栏 -->
       <header class="lg-header">
         <div class="header-bar">
           <div class="brand-cluster">
@@ -61,30 +61,28 @@
 
       <main class="page-body">
         <!-- ==============================================================
-             1. 行情：纳指核心指数条 + 一屏看 9~10 只的高密度单行股票列表
+             1. 行情：纳指核心指数条 + 官方Logo + AI预测目标价 + 热度排行 (100只)
              ============================================================== -->
         <section id="tab-markets" class="tab-view active">
-          <!-- 顶部 4 列精简纳指核心指数条 -->
           <div id="majorIndicesStrip" class="index-strip-row"></div>
 
-          <!-- 搜索 + 紧凑横向筛选滑块 -->
           <div style="display:flex; gap:8px; align-items:center;">
-            <input id="boardSearchInput" type="search" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="搜索纳指100代码/名称（NVDA / PLTR / AAPL）" />
+            <input id="boardSearchInput" type="search" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="搜索纳指100代码/名称（NVDA / AMD / AAPL）" />
             <button id="refreshLiveQuotesBtn" class="lg-btn lg-btn-sm" style="flex-shrink:0;">⚡ 刷新</button>
           </div>
 
           <div class="filter-pills" id="boardDirTabs">
-            <button class="filter-chip active" data-board-dir="ALL">全部(98)</button>
+            <button class="filter-chip active" data-board-dir="ALL">全部(100)</button>
+            <button class="filter-chip" data-board-dir="HOT">🔥 热度排行</button>
             <button class="filter-chip" data-board-dir="LONG">▲ 看涨做多</button>
             <button class="filter-chip" data-board-dir="SHORT">▼ 做空/避险</button>
-            <button class="filter-chip" data-board-dir="CHG">按涨幅排序</button>
+            <button class="filter-chip" data-board-dir="CHG">按涨幅</button>
           </div>
 
-          <!-- 高密度单行列表容器（1:1 复刻图 1） -->
           <div class="stock-rows-card">
             <div class="list-col-head">
               <span>名称 / 代码</span>
-              <span>近期走势</span>
+              <span>AI预测目标价</span>
               <span>涨跌幅 / 现价</span>
             </div>
             <div id="marketBoardList"></div>
@@ -92,17 +90,17 @@
         </section>
 
         <!-- ==============================================================
-             2. 自选：同款高密度单行自选列表
+             2. 自选：官方 Logo + AI 预测目标价高密度列表
              ============================================================== -->
         <section id="tab-watchlist" class="tab-view">
           <div style="display:flex; gap:8px;">
-            <input id="wlAddInput" type="text" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="输入任意美股代码加自选（如 NVDA / ANT / SNDK）" />
+            <input id="wlAddInput" type="text" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="输入任意美股代码加自选（如 NVDA / AMD / ANT）" />
             <button id="wlAddBtn" class="lg-btn lg-btn-primary lg-btn-sm">＋ 添加</button>
           </div>
           <div class="stock-rows-card">
             <div class="list-col-head">
               <span>自选名称 / 代码</span>
-              <span>近期走势</span>
+              <span>AI预测目标价</span>
               <span>涨跌幅 / 现价</span>
             </div>
             <div id="watchlistRows"></div>
@@ -110,36 +108,66 @@
         </section>
 
         <!-- ==============================================================
-             3. 大师：独立 8 位华尔街大师策略专页（做多 / 持有 / 做空 + 原因）
+             3. 大师与回测：二级导航「八大大师策略」|「历史危机相似度回测」
              ============================================================== -->
         <section id="tab-masters" class="tab-view">
-          <div id="mastersCardGrid" class="master-grid-2"></div>
+          <div class="lg-surface" style="padding:8px 10px;">
+            <div class="filter-pills" id="mastersMainSubTabs">
+              <button class="filter-chip active" data-m-sub="strategies">八大大师策略</button>
+              <button class="filter-chip" data-m-sub="crisis">历史危机相似度回测</button>
+            </div>
+          </div>
 
-          <!-- 当前选中大师的详细持仓与操作建议 -->
-          <div class="lg-surface" id="masterDetailCard" style="padding:13px;">
-            <div class="section-head" style="margin-bottom:6px;">
-              <div>
-                <h3 class="section-title" id="activeMasterName">请选择一位华尔街大师</h3>
-                <div class="section-sub" id="activeMasterStyle">查看其对纳斯达克 100 的做多 / 持有 / 做空建议及原因</div>
+          <!-- 二级视图 A：八大大师策略 -->
+          <div id="m-pane-strategies">
+            <div id="mastersCardGrid" class="master-grid-2"></div>
+
+            <div class="lg-surface" id="masterDetailCard" style="padding:13px; margin-top:10px;">
+              <div class="section-head" style="margin-bottom:6px;">
+                <div>
+                  <h3 class="section-title" id="activeMasterName">请选择一位华尔街大师</h3>
+                  <div class="section-sub" id="activeMasterStyle">查看其对纳斯达克 100 的做多 / 持有 / 做空建议及原因</div>
+                </div>
               </div>
+              <div class="filter-pills" id="masterStanceTabs" style="margin-bottom:6px;">
+                <button class="filter-chip active" data-stance="LONG">▲ 做多推荐</button>
+                <button class="filter-chip" data-stance="HOLD">● 持有观察</button>
+                <button class="filter-chip" data-stance="SHORT">▼ 做空警示</button>
+              </div>
+              <div id="masterPicksList"></div>
             </div>
-            <div class="filter-pills" id="masterStanceTabs" style="margin-bottom:6px;">
-              <button class="filter-chip active" data-stance="LONG">▲ 做多推荐</button>
-              <button class="filter-chip" data-stance="HOLD">● 持有观察</button>
-              <button class="filter-chip" data-stance="SHORT">▼ 做空警示</button>
+          </div>
+
+          <!-- 二级视图 B：历史金融危机相似度回测 -->
+          <div id="m-pane-crisis" style="display:none;">
+            <div class="lg-surface" style="padding:13px; margin-bottom:10px;">
+              <div class="section-head" style="margin-bottom:6px;">
+                <div>
+                  <h3 class="section-title">纳指 100 · 历史危机相似度回测</h3>
+                  <div class="section-sub" id="crisisRiskBadge">正在量化计算当前宏观与走势相似度...</div>
+                </div>
+              </div>
+              <div id="crisisOverlayChartWrap" class="chart-box chart-box-tall">
+                <canvas id="crisisOverlayCanvas" class="chart-canvas"></canvas>
+                <div id="crisisOverlayTooltip" class="chart-tooltip"></div>
+              </div>
+              <div id="crisisForwardMetrics" class="crisis-metrics-4"></div>
+              <div id="crisisDiffSummary" class="master-pick-reason" style="margin-top:8px;"></div>
             </div>
-            <div id="masterPicksList"></div>
+
+            <div style="font-size:12.5px; font-weight:800; margin:0 2px 6px; color:var(--text-secondary);">相似度匹配排行（点击切换叠加对比）</div>
+            <div id="crisisRankList"></div>
           </div>
         </section>
 
         <!-- ==============================================================
-             4. 新闻：纳斯达克 100 & 美股最新财经新闻流
+             4. 新闻：全中文化纳指 100 实时财经快讯
              ============================================================== -->
         <section id="tab-news" class="tab-view">
           <div class="section-head" style="margin:2px 2px 0;">
             <div>
-              <h3 class="section-title">纳指 100 实时财经快讯</h3>
-              <div class="section-sub">覆盖 QQQ · NVDA · AAPL · MSFT · TSLA · META 等要闻</div>
+              <h3 class="section-title">纳指 100 实时中文快讯</h3>
+              <div class="section-sub" id="newsUpdateMeta">7×24 小时实时同步美股与科技要闻</div>
             </div>
             <button id="refreshNewsBtn" class="lg-btn lg-btn-sm">↻ 刷新</button>
           </div>
@@ -147,53 +175,30 @@
         </section>
 
         <!-- ==============================================================
-             5. 持仓：模拟净值 + 任意代码即时诊股 + 宏观/回测/轮动
+             5. 纯持仓视图（已移除宏观周期与策略回测，聚焦实际持仓、盈亏与仓位占比）
              ============================================================== -->
         <section id="tab-portfolio" class="tab-view">
           <div class="lg-surface" style="padding:14px;">
             <div class="za-balance-hero" style="padding:2px 0 4px;">
-              <div class="za-balance-label">模拟实盘总净值 (USD)</div>
+              <div class="za-balance-label">模拟实盘总资产 (USD)</div>
               <div class="za-balance-big" id="pfTotalEquity">$100000.00</div>
               <p class="za-balance-sub" id="pfTotalPnlSub">本金 $100000 · 浮盈 +$0.00 (0.00%)</p>
             </div>
+            <div class="summary-box-2" id="pfSummaryMetrics" style="margin-top:10px;"></div>
             <div id="pfAlertsBox" style="margin-top:6px;"></div>
           </div>
 
-          <div class="lg-surface" style="padding:13px;">
-            <div class="section-head" style="margin-bottom:8px;">
-              <div>
-                <h3 class="section-title">任意美股即时深度诊股</h3>
-                <div class="section-sub">支持任意新股/美股代码（如 ANT / SNDK / PLTR）</div>
-              </div>
-            </div>
-            <form id="customTickerForm" class="form-stack">
-              <div style="display:flex; gap:8px;">
-                <input id="customSymbolInput" type="text" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="输入代码如 ANT / NVDA / PLTR" required />
-                <button id="customAnalyzeBtn" type="submit" class="lg-btn lg-btn-primary lg-btn-sm">诊股</button>
-              </div>
-              <div id="customAnalyzeStatus" class="text-muted" style="font-size:11.5px;"></div>
-            </form>
-          </div>
-
-          <!-- 宏观周期 & 22年回测精简看板 -->
-          <div class="lg-surface" style="padding:13px;">
-            <div class="section-head" style="margin-bottom:8px;">
-              <div>
-                <h3 class="section-title">宏观周期与 22 年策略回测</h3>
-                <div class="section-sub">Shiller CAPE · VIX · 八大大师因果回测</div>
-              </div>
-            </div>
-            <div id="macroAndBtGrid" class="quote-grid-2" style="margin-bottom:10px;"></div>
-            <div class="chart-box">
-              <canvas id="backtestChartCanvas" class="chart-canvas"></canvas>
-              <div id="backtestTooltip" class="chart-tooltip"></div>
+          <div class="section-head" style="margin:2px 2px 0;">
+            <div>
+              <h3 class="section-title">当前持仓明细与仓位占比</h3>
+              <div class="section-sub">点击持仓行查看详情，支持单笔平仓</div>
             </div>
           </div>
+          <div id="pfPositionsList" class="stock-rows-card"></div>
 
-          <!-- 快捷模拟记账 -->
           <div class="lg-surface" style="padding:13px;">
             <div class="section-head" style="margin-bottom:8px;">
-              <h3 class="section-title">快捷模拟记账</h3>
+              <h3 class="section-title">快捷记账 / 新增持仓</h3>
             </div>
             <form id="v6QuickBuyForm" class="form-stack">
               <div class="form-row-2">
@@ -210,7 +215,22 @@
               <button type="submit" class="lg-btn lg-btn-primary lg-btn-full">＋ 记入模拟持仓</button>
             </form>
           </div>
-          <div id="pfPositionsList" class="stock-rows-card" style="display:none;"></div>
+
+          <div class="lg-surface" style="padding:13px;">
+            <div class="section-head" style="margin-bottom:8px;">
+              <div>
+                <h3 class="section-title">任意美股代码即时诊股</h3>
+                <div class="section-sub">支持新股及纳指外任意美股（如 ANT / SNDK）</div>
+              </div>
+            </div>
+            <form id="customTickerForm" class="form-stack">
+              <div style="display:flex; gap:8px;">
+                <input id="customSymbolInput" type="text" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="输入代码如 ANT / NVDA / AMD" required />
+                <button id="customAnalyzeBtn" type="submit" class="lg-btn lg-btn-primary lg-btn-sm">诊股</button>
+              </div>
+              <div id="customAnalyzeStatus" class="text-muted" style="font-size:11.5px;"></div>
+            </form>
+          </div>
         </section>
 
         <footer class="disclaimer-footer">
@@ -220,7 +240,7 @@
     </div>
   </div>
 
-  <!-- 底部悬浮白玉液态玻璃 5 栏 Dock（1:1 复刻图 1：行情 / 自选 / 大师 / 新闻 / 持仓） -->
+  <!-- 底部悬浮白玉液态玻璃 5 栏 Dock -->
   <div class="lg-dock-wrap" id="persistent-dock">
     <nav class="lg-dock" id="mainDock">
       <div class="dock-liquid-glider" id="dockGlider"></div>
@@ -247,7 +267,7 @@
     </nav>
   </div>
 
-  <!-- 个股详情全屏抽屉（1:1 复刻图 2–7：顶栏 + K线 + 基础/诊股/新闻/财务 4 Tab） -->
+  <!-- 个股详情全屏抽屉 -->
   <div id="drawerBackdrop" class="drawer-backdrop"></div>
   <aside id="companyDrawer" class="company-drawer">
     <div class="drawer-header">
@@ -260,7 +280,7 @@
     </div>
 
     <div class="drawer-body">
-      <!-- 多周期 K 线区（图 2 & 图 3） -->
+      <!-- 多周期 K 线区（支持触屏十字光标交互与清晰时间轴） -->
       <div class="lg-surface" style="padding:11px 12px;">
         <div id="klineLiveBar" class="intraday-live-bar"></div>
         <div class="chart-box chart-box-tall">
@@ -276,7 +296,7 @@
         </div>
       </div>
 
-      <!-- 4 Tab 详情切换（基础 / 诊股 / 新闻 / 财务，1:1 复刻图 2/4/5/6） -->
+      <!-- 4 Tab 详情（基础22项可点释义 / 大师诊股 / 中文新闻 / 三表财务+营收拆解） -->
       <div class="lg-surface" style="padding:11px 12px;">
         <div class="filter-pills" id="drawerSubTabs" style="margin-bottom:8px;">
           <button class="filter-chip active" data-drw-tab="basic">基础</button>
@@ -286,8 +306,9 @@
         </div>
 
         <div id="drw-pane-basic" class="drw-pane">
-          <div id="drwActionStrip" class="stock-card-strip strip-mint" style="margin-top:0; margin-bottom:8px;">--</div>
-          <div id="drwBasicKvGrid" class="kv-grid-2"></div>
+          <div id="drwActionStrip" class="stock-card-strip strip-mint" style="margin-top:0; margin-bottom:6px;">--</div>
+          <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">点击任意指标旁的「?」查看中文释义与投资参考意义</div>
+          <div id="drwBasicKvContainer"></div>
         </div>
 
         <div id="drw-pane-diag" class="drw-pane" style="display:none;">
@@ -299,25 +320,31 @@
         </div>
 
         <div id="drw-pane-finance" class="drw-pane" style="display:none;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <span style="font-size:13px; font-weight:700;">财务健康度九宫格 (F-Score)</span>
-            <span id="drwHealthBadge" class="pill-badge pill-mint">-- / 9</span>
+          <div class="filter-pills" id="finStmtTabs" style="margin-bottom:6px;">
+            <button class="filter-chip active" data-stmt="income">利润表</button>
+            <button class="filter-chip" data-stmt="balance">资产负债表</button>
+            <button class="filter-chip" data-stmt="cashflow">现金流量表</button>
           </div>
-          <div id="drwForensicGrid9" class="forensic-grid-9"></div>
-          <div id="drwZAndMBox" style="font-size:11.5px; color:var(--text-secondary); margin-top:8px; line-height:1.55;"></div>
+          <div id="drwStmtContainer"></div>
+
+          <div class="kv-group-title" style="margin-top:14px;">营收构成拆解 · 分业务板块</div>
+          <div id="drwRevSegments" class="rev-bar-list"></div>
+
+          <div class="kv-group-title" style="margin-top:14px;">营收构成拆解 · 分地区分布</div>
+          <div id="drwRevRegions" class="rev-bar-list"></div>
         </div>
       </div>
     </div>
   </aside>
 
-  <!-- 通用居中弹窗 -->
+  <!-- 通用居中弹窗（用于 22 项指标中文释义） -->
   <div id="infoModalBackdrop" class="info-modal-backdrop">
     <div class="info-modal-card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--divider-color);">
-        <h3 id="infoModalTitle" style="margin:0; font-size:16px; font-weight:800;">详情</h3>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--divider-color);">
+        <h3 id="infoModalTitle" style="margin:0; font-size:15.5px; font-weight:800;">指标释义</h3>
         <button id="closeInfoModalBtn" class="lg-btn lg-btn-sm">✕ 关闭</button>
       </div>
-      <div id="infoModalBody" style="font-size:13px; line-height:1.65; color:var(--text-secondary);"></div>
+      <div id="infoModalBody" style="font-size:13px; line-height:1.68; color:var(--text-secondary);"></div>
     </div>
   </div>
 

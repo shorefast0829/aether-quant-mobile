@@ -1269,3 +1269,177 @@ html[data-theme="dark"] .dock-tab.active {
 }
 .kv-k { color: var(--text-muted); }
 .kv-v { font-weight: 700; color: var(--text-primary); }
+
+
+/* ==========================================================================
+   v7.3 官方 Logo 头像、AI 目标价列、22 项可点释义基础表、三表财务与危机相似度
+   ========================================================================== */
+.ticker-logo-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid var(--card-border);
+}
+.ticker-logo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #ffffff;
+  border-radius: 50%;
+}
+
+.row-ai-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 72px;
+}
+.row-ai-price {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.row-ai-pct {
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+.stock-row {
+  grid-template-columns: minmax(0, 1fr) 76px 86px;
+}
+
+/* 22项可点释义基础指标 */
+.kv-group-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--za-green-dark);
+  margin: 10px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+html[data-theme="dark"] .kv-group-title { color: var(--za-green); }
+
+.kv-row-clickable {
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 5px 4px;
+  transition: background 0.14s ease;
+}
+.kv-row-clickable:active { background: var(--bg-card-subtle); }
+.kv-q-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--card-border);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 800;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+
+/* 财务三表 & 营收构成横向条形图 */
+.stmt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  margin-top: 6px;
+}
+.stmt-table th, .stmt-table td {
+  padding: 7px 4px;
+  text-align: right;
+  border-bottom: 1px solid var(--divider-color);
+}
+.stmt-table th:first-child, .stmt-table td:first-child {
+  text-align: left;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.stmt-table th { color: var(--text-muted); font-weight: 700; }
+.stmt-table td { font-weight: 700; color: var(--text-primary); }
+
+.rev-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.rev-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.rev-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-card-subtle);
+  overflow: hidden;
+}
+.rev-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+/* 历史危机相似度卡片 */
+.crisis-rank-item {
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1.5px solid var(--card-border);
+  background: var(--bg-card);
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.crisis-rank-item.active {
+  border-color: var(--za-green);
+  background: var(--za-green-soft);
+}
+.crisis-metrics-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.crisis-m-box {
+  background: var(--bg-card-subtle);
+  border-radius: 10px;
+  padding: 7px 4px;
+  text-align: center;
+}
+.crisis-m-box .k { font-size: 10px; color: var(--text-muted); }
+.crisis-m-box .v { font-size: 12.5px; font-weight: 800; margin-top: 2px; }
+
+.pos-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-card-subtle);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.pos-bar-fill {
+  height: 100%;
+  background: var(--za-green);
+  border-radius: 999px;
+}

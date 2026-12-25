@@ -799,26 +799,49 @@ window.AetherCharts = (() => {
 
       if (hoverIdx !== null && slice[hoverIdx]) {
         const hx = xAt(hoverIdx);
-        ctx.strokeStyle = "rgba(255,255,255,0.32)";
+        const hy = yPrice(slice[hoverIdx].close);
+        ctx.save();
+        ctx.strokeStyle = colors.axis;
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(hx, pad.t);
         ctx.lineTo(hx, volTop + volH);
+        ctx.moveTo(pad.l, hy);
+        ctx.lineTo(w - pad.r, hy);
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = slice[hoverIdx].close >= slice[hoverIdx].open ? colors.bull : colors.bear;
+        ctx.fill();
+        ctx.restore();
       }
 
       return { w, h, pad, pw: candleW };
     };
 
+    const fmtVolShort = (v) => {
+      if (v == null || !Number.isFinite(Number(v))) return "--";
+      const n = Number(v);
+      if (n >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
+      if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
+      return `${Math.round(n)}`;
+    };
+
     let geom = draw(null);
-    canvas.onmousemove = (ev) => {
+    const handlePointer = (clientX, clientY) => {
       const r = canvas.getBoundingClientRect();
-      const mx = ev.clientX - r.left;
-      const my = ev.clientY - r.top;
+      const mx = clientX - r.left;
+      const my = clientY - r.top;
       const ratio = Math.max(0, Math.min(0.999, (mx - geom.pad.l) / geom.pw));
       const idx = Math.floor(ratio * slice.length);
       geom = draw(idx);
       const c = slice[idx];
       if (c) {
+        const prevC = idx > 0 ? slice[idx - 1].close : c.open;
+        const pct = prevC > 0 ? ((c.close - prevC) / prevC) * 100 : 0;
+        const pctColor = pct >= 0 ? colors.bull : colors.bear;
         const mk = visibleMarkers.find((m) => m.time === c.time);
         placeTooltip(
           tooltipEl,
@@ -826,11 +849,24 @@ window.AetherCharts = (() => {
           geom.h,
           mx,
           my,
-          `<div style="font-weight:700;">${c.time}</div>
-           <div>开: <b>${c.open}</b> | 高: <b>${c.high}</b> | 低: <b>${c.low}</b> | 收: <b>${c.close}</b></div>
-           <div>SMA50: <b style="color:#38bdf8">${c.sma50 ?? "--"}</b> | SMA200: <b style="color:#f59e0b">${c.sma200 ?? "--"}</b></div>
-           ${mk ? `<div style="color:var(--warn);font-weight:700;">★ 信号触发：${mk.text}</div>` : ""}`
+          `<div style="font-weight:800; margin-bottom:2px;">${c.time} <span style="color:${pctColor}; margin-left:6px;">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span></div>
+           <div>开: <b>${c.open}</b> · 收: <b>${c.close}</b></div>
+           <div>高: <b>${c.high}</b> · 低: <b>${c.low}</b></div>
+           <div>成交量: <b>${fmtVolShort(c.volume)}</b></div>
+           ${mk ? `<div style="color:var(--warn);font-weight:700;">★ ${mk.text}</div>` : ""}`
         );
+      }
+    };
+
+    canvas.onmousemove = (ev) => handlePointer(ev.clientX, ev.clientY);
+    canvas.onclick = (ev) => handlePointer(ev.clientX, ev.clientY);
+    canvas.ontouchstart = (ev) => {
+      if (ev.touches && ev.touches[0]) handlePointer(ev.touches[0].clientX, ev.touches[0].clientY);
+    };
+    canvas.ontouchmove = (ev) => {
+      if (ev.touches && ev.touches[0]) {
+        ev.preventDefault();
+        handlePointer(ev.touches[0].clientX, ev.touches[0].clientY);
       }
     };
     canvas.onmouseleave = () => {
@@ -983,6 +1019,151 @@ window.AetherCharts = (() => {
     ctx.fillText("■ 经营现金流", pad.l + 152, 14);
   }
 
+  /* ------------------------------------------------------------------------
+     7. Historical Financial Crisis Overlay Comparison Chart (Normalized=100)
+     ------------------------------------------------------------------------ */
+  function renderCrisisOverlayChart(canvas, tooltipEl, currentCurve, crisisObj) {
+    if (!canvas || !currentCurve || !currentCurve.length || !crisisObj) return;
+    const pre = crisisObj.hist_pre_curve || [];
+    const post = crisisObj.hist_post_curve || [];
+    const fullHist = [...pre, ...post];
+    if (!fullHist.length) return;
+
+    const totalLen = Math.max(currentCurve.length, fullHist.length);
+    const t0Idx = pre.length - 1;
+
+    const draw = (hoverIdx = null) => {
+      const { ctx, w, h } = setupHiDPICanvas(canvas);
+      const colors = getThemeColors();
+      const pad = { l: 42, r: 12, t: 24, b: 24 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const allVals = [...currentCurve, ...fullHist];
+      const vMin = Math.min(...allVals) * 0.96;
+      const vMax = Math.max(...allVals) * 1.04;
+      const xAt = (i) => pad.l + (i / Math.max(1, totalLen - 1)) * pw;
+      const yAt = (v) => pad.t + ph - ((v - vMin) / (vMax - vMin || 1)) * ph;
+
+      // Grid & Y labels
+      ctx.strokeStyle = colors.grid;
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 4; g++) {
+        const gy = pad.t + (g / 4) * ph;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, gy);
+        ctx.lineTo(w - pad.r, gy);
+        ctx.stroke();
+        const val = vMax - (g / 4) * (vMax - vMin);
+        ctx.fillStyle = colors.axis;
+        ctx.font = "10px sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText(val.toFixed(0), pad.l - 5, gy + 3.5);
+      }
+
+      // Vertical T0 marker separating matched window vs historical forward evolution
+      const xT0 = xAt(t0Idx);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = colors.warn;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(xT0, pad.t);
+      ctx.lineTo(xT0, pad.t + ph);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = colors.warn;
+      ctx.font = "700 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("当前位置(T0)", xT0, pad.t + ph + 16);
+
+      // Historical Crisis Full Curve (Pre dashed + Post solid coral/amber)
+      ctx.save();
+      ctx.beginPath();
+      fullHist.forEach((v, i) => {
+        const x = xAt(i);
+        const y = yAt(v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // Current NASDAQ-100 60-day Curve (bold mint/blue line)
+      ctx.save();
+      ctx.beginPath();
+      currentCurve.forEach((v, i) => {
+        const x = xAt(i);
+        const y = yAt(v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = "#00c47d";
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // X labels
+      ctx.fillStyle = colors.axis;
+      ctx.font = "10px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("T-60天", pad.l, h - 6);
+      ctx.textAlign = "right";
+      ctx.fillText("历史后续+6个月", w - pad.r, h - 6);
+
+      // Legend
+      ctx.textAlign = "left";
+      ctx.font = "600 10.5px sans-serif";
+      ctx.fillStyle = "#00c47d";
+      ctx.fillText("━ 当前纳指100", pad.l + 4, 14);
+      ctx.fillStyle = "#f97316";
+      ctx.fillText(`━ ${crisisObj.name_zh.slice(0, 12)}`, pad.l + 96, 14);
+
+      if (hoverIdx !== null) {
+        const hx = xAt(hoverIdx);
+        ctx.strokeStyle = colors.axis;
+        ctx.beginPath();
+        ctx.moveTo(hx, pad.t);
+        ctx.lineTo(hx, pad.t + ph);
+        ctx.stroke();
+      }
+      return { w, h, pad, pw };
+    };
+
+    let geom = draw(null);
+    const onMove = (cx, cy) => {
+      const r = canvas.getBoundingClientRect();
+      const mx = cx - r.left;
+      const my = cy - r.top;
+      const ratio = Math.max(0, Math.min(1, (mx - geom.pad.l) / geom.pw));
+      const idx = Math.round(ratio * (totalLen - 1));
+      geom = draw(idx);
+      const curV = currentCurve[idx];
+      const histV = fullHist[idx];
+      const dayLabel = idx <= t0Idx ? `T-${t0Idx - idx} 交易日` : `历史后续 +${idx - t0Idx} 交易日`;
+      placeTooltip(
+        tooltipEl,
+        geom.w,
+        geom.h,
+        mx,
+        my,
+        `<div style="font-weight:700;">${dayLabel}</div>
+         ${curV != null ? `<div style="color:#00c47d;">当前纳指: <b>${curV.toFixed(1)}</b></div>` : ""}
+         ${histV != null ? `<div style="color:#f97316;">历史危机: <b>${histV.toFixed(1)}</b></div>` : ""}`
+      );
+    };
+    canvas.onmousemove = (ev) => onMove(ev.clientX, ev.clientY);
+    canvas.onclick = (ev) => onMove(ev.clientX, ev.clientY);
+    canvas.ontouchstart = (ev) => { if (ev.touches?.[0]) onMove(ev.touches[0].clientX, ev.touches[0].clientY); };
+    canvas.ontouchmove = (ev) => { if (ev.touches?.[0]) { ev.preventDefault(); onMove(ev.touches[0].clientX, ev.touches[0].clientY); } };
+    canvas.onmouseleave = () => { draw(null); if (tooltipEl) tooltipEl.style.display = "none"; };
+  }
+
   return {
     renderCenturyChart,
     renderRRGChart,
@@ -990,5 +1171,6 @@ window.AetherCharts = (() => {
     renderKlineChart,
     renderRadarChart,
     renderFinancialHistoryBars,
+    renderCrisisOverlayChart,
   };
 })();
