@@ -1758,8 +1758,13 @@
       if (state.activeTab === "watchlist") loadAndRenderWatchlist();
     });
 
-    // 全局点击代理：叠加顶级大师估值按钮 / 跳转盘后量化总结 / 指标释义弹窗 / 打开股票抽屉
+    // 全局点击代理：关闭抽屉 / 叠加顶级大师估值按钮 / 跳转盘后量化总结 / 指标释义弹窗 / 打开股票抽屉
     document.addEventListener("click", async (e) => {
+      if (e.target.closest("#closeDrawerBtn")) {
+        e.stopPropagation();
+        closeCompanyDrawer();
+        return;
+      }
       if (e.target.closest("[data-toggle-master-overlay]")) {
         e.stopPropagation();
         state.masterOverlayEnabled = !state.masterOverlayEnabled;
