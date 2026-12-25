@@ -266,20 +266,55 @@
     }
     if (url.startsWith("/api/v6/kline/")) {
       if (!state.demoKlines) state.demoKlines = await loadJson("./demo_data/kline_cache.json").catch(() => ({}));
-      const raw = url.replace("/api/v6/kline/", "").split("?")[0];
-      const sym = decodeURIComponent(raw).toUpperCase();
-      const candles = state.demoKlines[sym] || [];
+      const [pathPart, qPart = ""] = url.split("?");
+      const sym = decodeURIComponent(pathPart.replace("/api/v6/kline/", "")).toUpperCase();
+      const tf = new URLSearchParams(qPart).get("tf") || "1d";
+      const daily = state.demoKlines[sym] || [];
+      const candles = resampleDemoCandles(daily, tf);
       return {
         symbol: sym,
         candles,
         markers: [],
-        note_zh: candles.length ? "开源快照模式：展示该标的近期日K" : "开源快照暂未收录该标的K线，本机运行可实时拉取",
+        note_zh: candles.length ? `离线快照模式：${tf} 重采样走势` : "离线快照暂未收录该标的K线，请确认电脑实时引擎在线",
       };
     }
     if (url === "/api/analyze-custom") {
       throw new Error("开源快照模式下仅支持查看已收录标的；克隆代码在本机运行后可实时抓取全球任意代码！");
     }
     return {};
+  }
+
+  function resampleDemoCandles(dailyBars, tf) {
+    if (!Array.isArray(dailyBars) || !dailyBars.length || tf === "1d" || tf === "5m") return dailyBars;
+    const buckets = new Map();
+    dailyBars.forEach((b) => {
+      const t = String(b.time || "");
+      let key = t;
+      if (tf === "1w") {
+        const dt = new Date(t);
+        if (!Number.isNaN(dt.getTime())) {
+          const day = dt.getDay() || 7;
+          dt.setDate(dt.getDate() - day + 5);
+          key = dt.toISOString().slice(0, 10);
+        }
+      } else if (tf === "1M") {
+        key = t.slice(0, 7);
+      } else if (tf === "1Y") {
+        key = t.slice(0, 4);
+      }
+      if (!buckets.has(key)) {
+        buckets.set(key, { ...b, time: key });
+      } else {
+        const cur = buckets.get(key);
+        cur.high = Math.max(cur.high, b.high);
+        cur.low = Math.min(cur.low, b.low);
+        cur.close = b.close;
+        cur.volume = (cur.volume || 0) + (b.volume || 0);
+        cur.sma50 = b.sma50;
+        cur.sma200 = b.sma200;
+      }
+    });
+    return Array.from(buckets.values());
   }
 
   /* ------------------------------------------------------------------------
@@ -913,9 +948,9 @@
       try {
         const cfg = await loadJson(`./live_api.json?t=${Date.now()}`);
         const base = (cfg?.api_base || "").trim().replace(/\/+$/, "");
-        if (base) {
+        if (base && !base.includes("api.trycloudflare.com")) {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 5000);
+          const timer = setTimeout(() => ctrl.abort(), 8000);
           const ping = await fetch(`${base}/api/auth/status`, { signal: ctrl.signal });
           clearTimeout(timer);
           if (ping.ok) {
