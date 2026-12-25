@@ -153,7 +153,7 @@
       const saved = JSON.parse(localStorage.getItem("aether_demo_wl") || "null");
       if (Array.isArray(saved) && saved.length) return saved;
     } catch (_) {}
-    return ["NVDA", "AAPL", "TSLA", "0700.HK"];
+    return ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA"];
   }
   function saveDemoWatchlist(arr) {
     localStorage.setItem("aether_demo_wl", JSON.stringify(arr));
@@ -196,7 +196,7 @@
         }
         return { symbols: syms };
       }
-      const allBoards = await Promise.all(["US", "HK"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
+      const allBoards = await Promise.all(["US"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
       const map = new Map();
       allBoards.forEach((b) => (b.post_market_stocks || b.items || []).forEach((it) => map.set(it.symbol.toUpperCase(), it)));
       const items = syms.map((s) => map.get(s.toUpperCase()) || { symbol: s, name_zh: s, latest_close: null, change_1d_pct: 0, composite_score: 50, action: "HOLD", summary_zh: "开源快照模式：本机运行可抓取任意代码实时行情" });
@@ -247,7 +247,7 @@
     }
     if (url.startsWith("/api/company/")) {
       const sym = decodeURIComponent(url.replace("/api/company/", "")).toUpperCase();
-      const boards = await Promise.all(["US", "HK"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
+      const boards = await Promise.all(["US"].map((m) => loadJson(`./demo_data/board_${m}.json`).catch(() => ({ post_market_stocks: [] }))));
       let found = null;
       boards.forEach((b) => (b.post_market_stocks || b.items || []).forEach((it) => { if (it.symbol.toUpperCase() === sym) found = it; }));
       if (!found) {
@@ -338,7 +338,7 @@
     if (bjEl) bjEl.textContent = `北京时间 ${nowBj}`;
 
     const mkts = state.dashboard?.cn_sessions?.markets || state.dashboard?.indices_and_futures?.sessions?.markets || {};
-    ["HK", "US"].forEach((k) => {
+    ["US"].forEach((k) => {
       const m = mkts[k] || {};
       const el = document.getElementById(`clock${k}`);
       if (el) {
@@ -373,7 +373,7 @@
 
     const idxData = d.indices_and_futures || {};
     const idxGroups = idxData.indices || {};
-    const allIndices = [...(idxGroups.US || []), ...(idxGroups.HK || [])];
+    const allIndices = [...(idxGroups.US || [])];
     const idxGrid = document.getElementById("majorIndicesGrid");
     if (idxGrid) idxGrid.innerHTML = allIndices.map(renderQuoteTile).join("") || `<div class="text-muted">暂无指数数据</div>`;
 
@@ -491,8 +491,8 @@
     }
 
     listEl.innerHTML =
-      items.slice(0, 40).map((it) => renderStockCard(it)).join("") ||
-      `<div class="lg-surface text-muted" style="text-align:center;">未找到匹配的标的</div>`;
+      items.slice(0, 105).map((it) => renderStockCard(it)).join("") ||
+      `<div class="lg-surface text-muted" style="text-align:center;">未找到匹配的纳指100成分股</div>`;
   }
 
   /* ------------------------------------------------------------------------
@@ -1037,8 +1037,8 @@
       }
     });
 
-    // 选股市场 & 方向筛选
-    document.getElementById("boardMarketTabs").addEventListener("click", (e) => {
+    // 选股方向筛选（纳指100专属）
+    document.getElementById("boardMarketTabs")?.addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-chip");
       if (!btn) return;
       state.boardMarket = btn.dataset.boardMkt;
@@ -1065,7 +1065,7 @@
       syncFilterGlider(document.getElementById("analyticsSubTabs"), true);
       renderAnalyticsTab();
     });
-    document.getElementById("btMarketTabs").addEventListener("click", (e) => {
+    document.getElementById("btMarketTabs")?.addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-chip");
       if (!btn) return;
       state.btMarket = btn.dataset.btMkt;
