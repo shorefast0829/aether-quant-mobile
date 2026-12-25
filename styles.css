@@ -1443,3 +1443,59 @@ html[data-theme="dark"] .kv-group-title { color: var(--za-green); }
   background: var(--za-green);
   border-radius: 999px;
 }
+
+
+/* AI 预测与估值深度推理面板 */
+.thesis-price-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.thesis-p-card {
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.thesis-p-card .k { font-size: 10.5px; color: var(--text-muted); }
+.thesis-p-card .v { font-size: 14px; font-weight: 800; margin-top: 2px; }
+.thesis-p-card .s { font-size: 10.5px; font-weight: 700; margin-top: 1px; }
+
+.prob-bar-track {
+  display: flex;
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-card-subtle);
+  margin: 5px 0 10px;
+}
+.prob-bar-up { background: var(--bull); height: 100%; }
+.prob-bar-down { background: var(--bear); height: 100%; }
+
+.thesis-block {
+  background: var(--bg-card-subtle);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 9px;
+  font-size: 12.2px;
+  line-height: 1.62;
+  color: var(--text-secondary);
+}
+.thesis-block-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 5px;
+}
+.thesis-risk-box {
+  background: var(--bull-bg);
+  border: 1px solid rgba(239, 68, 68, 0.22);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}

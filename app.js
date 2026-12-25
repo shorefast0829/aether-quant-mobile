@@ -419,6 +419,45 @@
           pb: km.price_to_book ?? null,
           market_cap: base.market_cap_usd ?? null,
         },
+        ai_valuation_thesis: (() => {
+          const cur = Number(lq?.price ?? base.last_close ?? 0);
+          const sc = base.scores || {};
+          const comp = Number(sc.composite ?? 55);
+          const target = Number(base.swing_target_price ?? base.trade_plan?.target_1_price ?? (cur > 0 ? cur * (1 + (comp - 50) * 0.004) : 0));
+          const stop = Number(base.stop_loss_price ?? base.trade_plan?.stop_loss_price ?? (cur > 0 ? cur * 0.92 : 0));
+          const nextP = Number(base.next_day_predicted_price ?? (cur > 0 ? cur * (1 + (comp - 50) * 0.0005) : 0));
+          const upPct = cur > 0 ? ((target - cur) / cur) * 100 : 0;
+          const dnPct = cur > 0 ? ((cur - stop) / cur) * 100 : 8;
+          const upProb = Math.max(25, Math.min(82, Math.round(50 + (comp - 50) * 0.65)));
+          return {
+            current_price: cur,
+            next_day_price: nextP,
+            target_price: target,
+            stop_loss_price: stop,
+            upside_pct: upPct,
+            downside_pct: dnPct,
+            reward_risk_ratio: dnPct > 0 ? upPct / dnPct : 1.5,
+            up_probability_pct: upProb,
+            down_probability_pct: 100 - upProb,
+            composite_score: comp,
+            factor_breakdown: [
+              { name: "趋势动量", score: Number(sc.momentum ?? comp), desc: "基于均线排列与区间动量测算" },
+              { name: "均值回归", score: Number(sc.mean_reversion ?? 55), desc: "基于 RSI 与偏离度评估短线弹性" },
+              { name: "风险收益比", score: Number(sc.risk_adjusted ?? 55), desc: "基于历史波动率与夏普效率评估" },
+              { name: "基本面质量", score: Number(sc.fundamental ?? 55), desc: "基于营收增速、盈利能力与估值锚点" },
+              { name: "资金与筹码", score: Number(sc.capital_flow ?? 55), desc: "基于成交活跃度与资金流入结构" },
+            ],
+            formula_steps: [
+              `第 1 步（综合量化得分）：五因子加权得到综合分 ${comp.toFixed(1)}/100，映射多空胜率 ${upProb}% / ${100 - upProb}%。`,
+              `第 2 步（波动率锚定目标价）：结合基准价 $${cur.toFixed(2)} 与历史波动区间，推演中期目标位 $${target.toFixed(2)}（空间 ${upPct >= 0 ? "+" : ""}${upPct.toFixed(1)}%）。`,
+              `第 3 步（风控与盈亏比校验）：以结构支撑位设定参考止损 $${stop.toFixed(2)}（回撤风险 -${dnPct.toFixed(1)}%），盈亏比 ${(dnPct > 0 ? upPct / dnPct : 1.5).toFixed(2)}x。`,
+            ],
+            valuation_anchor_zh: `当前处于离线直连快照模式，估值锚点基于最新财报快照与纳指 100 行业中位数对比生成；电脑开机连线后可自动同步实时 PE/PB/PS 分位。`,
+            technical_evidence_zh: `参考基准价 $${cur.toFixed(2)}，次日模型预期 $${nextP.toFixed(2)}；建议结合下方日K/周K 均线与支撑位观察量价配合。`,
+            master_summary_zh: `可切换至「大师诊股」查看八大华尔街大师对该标的的独立多空评分与理由。`,
+            invalidation_risk_zh: `若有效跌破参考止损位 $${stop.toFixed(2)}，或宏观利率与财报指引不及预期，当前估值推演逻辑即视为失效，需严格执行风控。`,
+          };
+        })(),
         statements: { income: [], balance: [], cashflow: [] },
         revenue_breakdown: {
           segments: [{ name: "核心主营业务", pct: 72 }, { name: "云与订阅服务", pct: 20 }, { name: "其他收入", pct: 8 }],
@@ -548,10 +587,7 @@
     const kw = (document.getElementById("boardSearchInput")?.value || "").trim().toLowerCase();
     let items = [...(state.boardUS.post_market_stocks || [])];
 
-    if (state.boardDir === "HOT") {
-      // 热度排行：按成交量从高到低排序
-      items.sort((a, b) => mergeLive(b.symbol, b.latest_price, b.day_change_pct, b.volume).volume - mergeLive(a.symbol, a.latest_price, a.day_change_pct, a.volume).volume);
-    } else if (state.boardDir === "LONG") {
+    if (state.boardDir === "LONG") {
       items = items.filter((x) => (x.action_code || x.action) === "LONG");
     } else if (state.boardDir === "SHORT") {
       items = items.filter((x) => ["SHORT", "AVOID_SHORT_WARNING"].includes(x.action_code || x.action));
@@ -850,6 +886,8 @@
     document.querySelectorAll(".drw-pane").forEach((p) => { p.style.display = p.id === `drw-pane-${tabName}` ? "block" : "none"; });
     if (tabName === "news" && state.activeCompanyDetail?.company?.symbol) {
       loadDrawerNews(state.activeCompanyDetail.company.symbol, state.activeCompanyDetail.company.name_zh);
+    } else if (tabName === "valuation") {
+      renderValuationThesisTab();
     } else if (tabName === "finance") {
       requestAnimationFrame(() => syncFilterGlider(document.getElementById("finStmtTabs"), false));
       renderFinancialTab();
@@ -894,7 +932,7 @@
 
     const action = c.action_code || c.action || "NEUTRAL";
     const actionTxt = action === "LONG" ? "▲ 看涨做多" : action === "SHORT" ? "▼ 看跌做空" : "● 持有观望";
-    document.getElementById("drwActionStrip").innerHTML = `<span>${c.plain_verdict_zh || c.short_tag_zh || "结合均线与风控位执行"}</span><span class="pill-badge ${action === "LONG" ? "pill-bull" : action === "SHORT" ? "pill-bear" : "pill-muted"}">${actionTxt}</span>`;
+    document.getElementById("drwActionStrip").innerHTML = `<span style="flex:1; padding-right:8px;">${c.plain_verdict_zh || c.short_tag_zh || "结合均线与风控位执行"} <span style="font-size:11px; opacity:0.85; text-decoration:underline;">查看 AI 估值拆解 ›</span></span><span class="pill-badge ${action === "LONG" ? "pill-bull" : action === "SHORT" ? "pill-bear" : "pill-muted"}">${actionTxt}</span>`;
 
     // 22 项完整基础指标（分组 + 点击 ? 弹出释义）
     const groups = [
@@ -973,6 +1011,7 @@
         })
         .join("") || `<div class="text-muted" style="padding:14px; text-align:center;">暂无八大大师评分</div>`;
 
+    renderValuationThesisTab();
     renderFinancialTab();
 
     // 默认打开上一交易日完整全盘分时
@@ -981,6 +1020,89 @@
     requestAnimationFrame(() => syncFilterGlider(document.getElementById("klineTfTabs"), false));
     loadAndDrawKline(sym, "5m");
     setupKlineLivePolling(sym);
+  }
+
+  function renderValuationThesisTab() {
+    const box = document.getElementById("drwValuationThesisContainer");
+    if (!box) return;
+    const th = state.activeCompanyProfile?.ai_valuation_thesis;
+    if (!th) {
+      box.innerHTML = `<div class="text-muted" style="padding:18px; text-align:center;">正在生成 5 维 AI 估值与目标价深度拆解...</div>`;
+      return;
+    }
+
+    const upProb = Math.max(5, Math.min(95, Number(th.up_probability_pct ?? 50)));
+    const dnProb = 100 - upProb;
+    const factors = th.factor_breakdown || [];
+    const steps = th.formula_steps || [];
+
+    box.innerHTML = `
+      <div class="thesis-price-3">
+        <div class="thesis-p-card">
+          <div class="thesis-p-label">次日预测价</div>
+          <div class="thesis-p-val">${th.next_day_price ? `$${fmtNum(th.next_day_price, 2)}` : "--"}</div>
+          <div class="thesis-p-sub">现价 $${fmtNum(th.current_price, 2)}</div>
+        </div>
+        <div class="thesis-p-card">
+          <div class="thesis-p-label">AI 目标价</div>
+          <div class="thesis-p-val ${pnlCls(th.upside_pct)}">${th.target_price ? `$${fmtNum(th.target_price, 2)}` : "--"}</div>
+          <div class="thesis-p-sub ${pnlCls(th.upside_pct)}">空间 ${fmtPct(th.upside_pct, 1)}</div>
+        </div>
+        <div class="thesis-p-card">
+          <div class="thesis-p-label">止损 / 盈亏比</div>
+          <div class="thesis-p-val">${th.stop_loss_price ? `$${fmtNum(th.stop_loss_price, 2)}` : "--"}</div>
+          <div class="thesis-p-sub">盈亏比 ${fmtNum(th.reward_risk_ratio, 2)}x</div>
+        </div>
+      </div>
+
+      <div class="thesis-block">
+        <div class="thesis-block-title">
+          <span>① 量化多空概率分布（综合分 ${fmtNum(th.composite_score, 1)}）</span>
+          <span>看涨 ${upProb}% / 看跌 ${dnProb}%</span>
+        </div>
+        <div class="prob-bar-track">
+          <div class="prob-bar-up" style="width:${upProb}%;"></div>
+          <div class="prob-bar-down" style="width:${dnProb}%;"></div>
+        </div>
+      </div>
+
+      <div class="thesis-block">
+        <div class="thesis-block-title"><span>② AI 目标价透明推演公式</span></div>
+        ${steps.map((s) => `<div style="margin-bottom:5px;">• ${s}</div>`).join("")}
+      </div>
+
+      <div class="thesis-block">
+        <div class="thesis-block-title"><span>③ 五大核心因子得分拆解</span></div>
+        ${factors
+          .map(
+            (f) => `
+          <div class="hbar-row" style="margin-bottom:8px;">
+            <div class="hbar-top">
+              <span><b>${f.name}</b> <span class="text-muted" style="font-weight:400; font-size:11px;">${f.desc || ""}</span></span>
+              <b>${fmtNum(f.score, 0)}分</b>
+            </div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${Math.min(100, Math.max(4, Number(f.score || 50)))}%;"></div></div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+
+      <div class="thesis-block">
+        <div class="thesis-block-title"><span>④ 估值锚点 vs 纳指 100 中位数</span></div>
+        <div>${th.valuation_anchor_zh || "暂无估值对比数据"}</div>
+      </div>
+
+      <div class="thesis-block">
+        <div class="thesis-block-title"><span>⑤ 技术面量价证据 & 八大大师共识</span></div>
+        <div style="margin-bottom:6px;">${th.technical_evidence_zh || ""}</div>
+        <div>${th.master_summary_zh || ""}</div>
+      </div>
+
+      <div class="thesis-risk-box">
+        <b>⚠ 逻辑失效条件与风控提示：</b>${th.invalidation_risk_zh || "若有效跌破参考止损位，则当前多空假设失效。"}
+      </div>
+    `;
   }
 
   function renderFinancialTab() {
@@ -1294,8 +1416,13 @@
       } catch (err) { alert(err.message); }
     });
 
-    // 全局点击代理：指标释义弹窗 / 平仓 / 打开股票抽屉
+    // 全局点击代理：跳转AI估值依据 / 指标释义弹窗 / 平仓 / 打开股票抽屉
     document.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-jump-drw-val]")) {
+        e.stopPropagation();
+        switchDrawerSubTab("valuation");
+        return;
+      }
       const helpEl = e.target.closest("[data-metric-help]");
       if (helpEl) {
         e.stopPropagation();

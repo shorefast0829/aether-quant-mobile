@@ -73,7 +73,6 @@
 
           <div class="filter-pills" id="boardDirTabs">
             <button class="filter-chip active" data-board-dir="ALL">全部(100)</button>
-            <button class="filter-chip" data-board-dir="HOT">🔥 热度排行</button>
             <button class="filter-chip" data-board-dir="LONG">▲ 看涨做多</button>
             <button class="filter-chip" data-board-dir="SHORT">▼ 做空/避险</button>
             <button class="filter-chip" data-board-dir="CHG">按涨幅</button>
@@ -296,19 +295,24 @@
         </div>
       </div>
 
-      <!-- 4 Tab 详情（基础22项可点释义 / 大师诊股 / 中文新闻 / 三表财务+营收拆解） -->
+      <!-- 5 Tab 详情（基础 / AI估值依据 / 大师诊股 / 中文新闻 / 三表财务） -->
       <div class="lg-surface" style="padding:11px 12px;">
         <div class="filter-pills" id="drawerSubTabs" style="margin-bottom:8px;">
           <button class="filter-chip active" data-drw-tab="basic">基础</button>
-          <button class="filter-chip" data-drw-tab="diag">大师诊股</button>
+          <button class="filter-chip" data-drw-tab="valuation">AI估值依据</button>
+          <button class="filter-chip" data-drw-tab="diag">大师</button>
           <button class="filter-chip" data-drw-tab="news">新闻</button>
           <button class="filter-chip" data-drw-tab="finance">财务</button>
         </div>
 
         <div id="drw-pane-basic" class="drw-pane">
-          <div id="drwActionStrip" class="stock-card-strip strip-mint" style="margin-top:0; margin-bottom:6px;">--</div>
-          <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">点击任意指标旁的「?」查看中文释义与投资参考意义</div>
+          <div id="drwActionStrip" class="stock-card-strip strip-mint" style="margin-top:0; margin-bottom:6px; cursor:pointer;" data-jump-drw-val="1">--</div>
+          <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">点击上方绿条看「AI估值完整推导」 · 点击「?」看指标中文释义</div>
           <div id="drwBasicKvContainer"></div>
+        </div>
+
+        <div id="drw-pane-valuation" class="drw-pane" style="display:none;">
+          <div id="drwValuationThesisContainer"></div>
         </div>
 
         <div id="drw-pane-diag" class="drw-pane" style="display:none;">
