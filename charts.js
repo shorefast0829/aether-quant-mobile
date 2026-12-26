@@ -591,215 +591,224 @@ window.AetherCharts = (() => {
   /* ------------------------------------------------------------------------
      4. Holographic Company Candlestick + SMA50/200 + Signal Pins + ATR Lines
      ------------------------------------------------------------------------ */
-  function renderKlineChart(canvas, tooltipEl, candles, markers, tradePlan, barCount = 320) {
+  function renderKlineChart(canvas, tooltipEl, candles, markers, tradePlan, barCount = 320, opts = {}) {
     if (!canvas || !candles || !candles.length) return;
-    const slice = candles.slice(-barCount);
+    if (tooltipEl) tooltipEl.style.display = "none";
+
+    // MA5/10/20 在完整序列上计算，再截取可视区间，保证左端也有均线
+    const closes = candles.map((c) => Number(c.close));
+    const maOf = (n) =>
+      closes.map((_, i) => {
+        if (i + 1 < n) return null;
+        let s = 0;
+        for (let k = i - n + 1; k <= i; k++) s += closes[k];
+        return s / n;
+      });
+    const MA = { ma5: maOf(5), ma10: maOf(10), ma20: maOf(20) };
+    const off = Math.max(0, candles.length - barCount);
+    const slice = candles.slice(off);
+    const ma = (key, i) => MA[key][off + i];
     const timeIndex = new Map(slice.map((c, idx) => [c.time, idx]));
     const visibleMarkers = (markers || []).filter((m) => timeIndex.has(m.time));
+    const MA_COLORS = { ma5: "#f59e0b", ma10: "#38bdf8", ma20: "#a855f7" };
+
+    const fmtP = (v) => (v == null ? "--" : Number(v).toFixed(Number(v) >= 100 ? 2 : 2));
 
     const draw = (hoverIdx = null) => {
       const { ctx, w, h } = setupHiDPICanvas(canvas);
       const colors = getThemeColors();
-      const pad = { l: 16, r: 62, t: 30, b: 26 };
+      const pad = { l: 4, r: 72, t: 20, b: 20 };
       const pw = w - pad.l - pad.r;
-      const priceH = (h - pad.t - pad.b) * 0.78;
-      const volTop = pad.t + priceH + 8;
-      const volH = (h - pad.t - pad.b) * 0.18;
-
+      const innerH = h - pad.t - pad.b;
+      const priceH = innerH * 0.80;
+      const volTop = pad.t + priceH + 6;
+      const volH = innerH * 0.17;
       ctx.clearRect(0, 0, w, h);
 
       let minP = Infinity;
       let maxP = -Infinity;
       let maxV = 1;
-      slice.forEach((c) => {
-        minP = Math.min(minP, c.low, c.sma50 ?? c.low, c.sma200 ?? c.low);
-        maxP = Math.max(maxP, c.high, c.sma50 ?? c.high, c.sma200 ?? c.high);
+      slice.forEach((c, i) => {
+        minP = Math.min(minP, c.low);
+        maxP = Math.max(maxP, c.high);
         maxV = Math.max(maxV, c.volume || 0);
       });
-      if (tradePlan && tradePlan.hard_stop_price && tradePlan.target_1_price) {
-        minP = Math.min(minP, tradePlan.hard_stop_price * 0.98, tradePlan.target_1_price * 0.98);
-        maxP = Math.max(maxP, tradePlan.hard_stop_price * 1.02, tradePlan.target_1_price * 1.02);
+      // 目标/止损在距离合理（±35%）时参与纵轴并渲染右侧胶囊，避免极端离群值压扁 K 线
+      const tpLines = [];
+      if (tradePlan) {
+        const ref = slice[slice.length - 1].close;
+        [
+          [tradePlan.target_1_price, "目标", colors.bull],
+          [tradePlan.hard_stop_price, "止损", colors.bear],
+        ].forEach(([p, label, col]) => {
+          const v = Number(p);
+          if (v > 0 && Math.abs(v / ref - 1) <= 0.35) {
+            tpLines.push({ v, label, col });
+            minP = Math.min(minP, v);
+            maxP = Math.max(maxP, v);
+          }
+        });
       }
-      const pSpan = Math.max(1e-4, (maxP - minP) * 1.06);
-      minP -= pSpan * 0.03;
-      maxP = minP + pSpan;
+      const span = Math.max(1e-4, (maxP - minP) * 1.08);
+      minP -= span * 0.04;
+      maxP = minP + span;
 
-      const candleW = tradePlan && pw > 380 ? pw - 116 : pw;
-      const step = candleW / slice.length;
-      const bodyW = Math.max(1.4, Math.min(8, step * 0.68));
+      const step = pw / slice.length;
+      const bodyW = Math.max(1.2, Math.min(8, step * 0.68));
       const xAt = (i) => pad.l + (i + 0.5) * step;
       const yAt = (p) => pad.t + priceH - ((p - minP) / (maxP - minP)) * priceH;
 
-      // Grid
-      ctx.strokeStyle = colors.grid;
+      // 网格 + 右侧价格轴
       ctx.lineWidth = 1;
+      ctx.font = "10.5px sans-serif";
       for (let g = 0; g <= 4; g++) {
         const gy = pad.t + (g / 4) * priceH;
+        ctx.strokeStyle = colors.grid;
         ctx.beginPath();
         ctx.moveTo(pad.l, gy);
         ctx.lineTo(w - pad.r, gy);
         ctx.stroke();
-
-        const pv = minP + ((4 - g) / 4) * (maxP - minP);
         ctx.fillStyle = colors.axis;
-        ctx.font = "11px sans-serif";
         ctx.textAlign = "left";
-        ctx.fillText(pv.toFixed(pv >= 100 ? 1 : 2), w - pad.r + 5, gy + 4);
+        ctx.fillText(fmtP(minP + ((4 - g) / 4) * (maxP - minP)), w - pad.r + 5, gy + 4);
       }
 
-      // ATR Stop-Loss & Target-1 Horizontal Dashed Lines (Right-aligned pill tags to avoid legend overlap)
-      if (tradePlan) {
-        const drawPriceRule = (priceVal, label, col) => {
-          if (!priceVal || priceVal < minP || priceVal > maxP) return;
-          const py = yAt(priceVal);
-          ctx.save();
-          ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(pad.l, py);
-          ctx.lineTo(w - pad.r, py);
-          ctx.stroke();
-
-          ctx.setLineDash([]);
-          const tagTxt = `${label} ${priceVal}`;
-          ctx.font = "600 10.5px sans-serif";
-          const tw = ctx.measureText(tagTxt).width + 10;
-          const rx = w - pad.r - tw - 6;
-          const ry = Math.max(pad.t + 2, py - 15);
-          ctx.fillStyle = colors.pillBg;
-          ctx.fillRect(rx, ry, tw, 15);
-          ctx.fillStyle = col;
-          ctx.textAlign = "left";
-          ctx.fillText(tagTxt, rx + 5, ry + 11);
-          ctx.restore();
-        };
-        drawPriceRule(tradePlan.hard_stop_price, "ATR硬止损", colors.bear);
-        drawPriceRule(tradePlan.target_1_price, "第一目标位", colors.bull);
-      }
-
-      // Candlesticks & Volume Bars
+      // K 线 + 成交量
       slice.forEach((c, i) => {
         const x = xAt(i);
-        const isUp = c.close >= c.open;
-        const col = isUp ? colors.bull : colors.bear;
-
+        const col = c.close >= c.open ? colors.bull : colors.bear;
         ctx.strokeStyle = col;
-        ctx.lineWidth = 1;
+        ctx.fillStyle = col;
         ctx.beginPath();
         ctx.moveTo(x, yAt(c.high));
         ctx.lineTo(x, yAt(c.low));
         ctx.stroke();
-
-        const yOpen = yAt(c.open);
-        const yClose = yAt(c.close);
-        const topY = Math.min(yOpen, yClose);
-        const bh = Math.max(1.2, Math.abs(yClose - yOpen));
-        ctx.fillStyle = col;
-        ctx.fillRect(x - bodyW / 2, topY, bodyW, bh);
-
+        const yo = yAt(c.open);
+        const yc = yAt(c.close);
+        ctx.fillRect(x - bodyW / 2, Math.min(yo, yc), bodyW, Math.max(1.1, Math.abs(yc - yo)));
         const vh = ((c.volume || 0) / maxV) * volH;
-        ctx.globalAlpha = 0.35;
+        ctx.globalAlpha = 0.38;
         ctx.fillRect(x - bodyW / 2, volTop + volH - vh, bodyW, vh);
-        ctx.globalAlpha = 1.0;
+        ctx.globalAlpha = 1;
       });
 
-      // SMA50 & SMA200 Lines
-      const drawMA = (field, col) => {
+      // MA5 / MA10 / MA20 均线
+      ["ma5", "ma10", "ma20"].forEach((key) => {
         ctx.beginPath();
-        let st = false;
-        slice.forEach((c, i) => {
-          if (c[field] == null) return;
-          const x = xAt(i);
-          const y = yAt(c[field]);
-          if (!st) {
-            ctx.moveTo(x, y);
-            st = true;
-          } else ctx.lineTo(x, y);
+        let started = false;
+        slice.forEach((_, i) => {
+          const v = ma(key, i);
+          if (v == null) return;
+          if (!started) { ctx.moveTo(xAt(i), yAt(v)); started = true; } else ctx.lineTo(xAt(i), yAt(v));
         });
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = MA_COLORS[key];
+        ctx.lineWidth = 1.1;
         ctx.stroke();
-      };
-      drawMA("sma50", "#38bdf8");
-      drawMA("sma200", "#f59e0b");
+      });
 
-      // Historical Causal Signal Markers
+      // 历史信号小三角（缩小，避免遮挡）
       visibleMarkers.forEach((m) => {
         const idx = timeIndex.get(m.time);
         const x = xAt(idx);
         const isLong = m.type === "LONG";
-        const y = isLong ? yAt(slice[idx].low) + 12 : yAt(slice[idx].high) - 12;
+        const y = isLong ? yAt(slice[idx].low) + 9 : yAt(slice[idx].high) - 9;
         ctx.fillStyle = isLong ? colors.bull : colors.bear;
         ctx.beginPath();
-        if (isLong) {
-          ctx.moveTo(x, y - 7);
-          ctx.lineTo(x - 5, y + 3);
-          ctx.lineTo(x + 5, y + 3);
-        } else {
-          ctx.moveTo(x, y + 7);
-          ctx.lineTo(x - 5, y - 3);
-          ctx.lineTo(x + 5, y - 3);
-        }
+        if (isLong) { ctx.moveTo(x, y - 4); ctx.lineTo(x - 3.5, y + 2.5); ctx.lineTo(x + 3.5, y + 2.5); }
+        else { ctx.moveTo(x, y + 4); ctx.lineTo(x - 3.5, y - 2.5); ctx.lineTo(x + 3.5, y - 2.5); }
         ctx.closePath();
         ctx.fill();
       });
 
-      // Latest ticking price dashed line & live price pill
-      const lastC = slice[slice.length - 1];
-      if (lastC) {
-        const ly = yPrice(lastC.close);
-        const firstOpen = slice[0].open;
-        const isUpSession = lastC.close >= firstOpen;
-        const liveColor = isUpSession ? colors.bull : colors.bear;
-        ctx.save();
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = liveColor;
-        ctx.lineWidth = 1.1;
+      // 区间最高 / 最低价标注
+      let hiI = 0;
+      let loI = 0;
+      slice.forEach((c, i) => {
+        if (c.high > slice[hiI].high) hiI = i;
+        if (c.low < slice[loI].low) loI = i;
+      });
+      const markExtreme = (idx, price, isHigh) => {
+        const x = xAt(idx);
+        const y = yAt(price);
+        const txt = fmtP(price);
+        ctx.font = "600 10px sans-serif";
+        const tw = ctx.measureText(txt).width;
+        const right = x + 8 + tw + 12 < w - pad.r;
+        const x2 = right ? x + 8 : x - 8;
+        ctx.strokeStyle = colors.axis;
+        ctx.lineWidth = 0.8;
         ctx.beginPath();
-        ctx.moveTo(pad.l, ly);
-        ctx.lineTo(w - pad.r, ly);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x2, y);
         ctx.stroke();
-        ctx.restore();
-
-        // Highlighted live price badge on left price axis
-        const pillText = lastC.close.toFixed(2);
-        ctx.fillStyle = liveColor;
-        ctx.beginPath();
-        ctx.roundRect(2, ly - 9, pad.l - 6, 18, 6);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "700 10px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(pillText, (pad.l - 2) / 2, ly + 3.5);
+        ctx.fillStyle = isHigh ? colors.bull : colors.bear;
+        ctx.textAlign = right ? "left" : "right";
+        ctx.fillText(txt, x2 + (right ? 2 : -2), y + 3.5);
+      };
+      if (slice.length > 3) {
+        markExtreme(hiI, slice[hiI].high, true);
+        markExtreme(loI, slice[loI].low, false);
       }
 
-      // Legend (Responsive compact strip so 390px mobile never clips)
-      const isNarrow = w < 440;
-      ctx.font = isNarrow ? "600 10px sans-serif" : "600 11px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#38bdf8";
-      ctx.fillText("— 均线5", pad.l, 15);
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillText("— 均线20", pad.l + (isNarrow ? 54 : 68), 15);
-      ctx.fillStyle = colors.bull;
-      ctx.fillText(isNarrow ? "▲ 多头" : "▲ 历史多头共振点", pad.l + (isNarrow ? 116 : 146), 15);
-      ctx.fillStyle = colors.bear;
-      ctx.fillText(isNarrow ? "▼ 破位" : "▼ 历史破位点", pad.l + (isNarrow ? 164 : 262), 15);
+      // 右侧 Y 轴胶囊：目标位 / 止损位（虚线延伸到轴边缘）+ 最新价
+      const capsules = [];
+      tpLines.forEach((t) => capsules.push({ y: yAt(t.v), text: `${t.label} ${fmtP(t.v)}`, col: t.col, dash: true }));
+      const lastC = slice[slice.length - 1];
+      const liveCol = lastC.close >= slice[0].open ? colors.bull : colors.bear;
+      capsules.push({ y: yAt(lastC.close), text: fmtP(lastC.close), col: liveCol, dash: true, live: true });
+      capsules.sort((a, b) => a.y - b.y);
+      for (let i = 1; i < capsules.length; i++) {
+        if (capsules[i].y - capsules[i - 1].y < 15) capsules[i].y = capsules[i - 1].y + 15;
+      }
+      capsules.forEach((cp) => {
+        const py = Math.min(pad.t + priceH - 7, Math.max(pad.t + 7, cp.y));
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = cp.col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(w - pad.r + 2, py);
+        ctx.stroke();
+        ctx.restore();
+        ctx.font = "700 10px sans-serif";
+        const tw = Math.min(pad.r - 2, ctx.measureText(cp.text).width + 8);
+        const rx = w - tw - 1;
+        ctx.fillStyle = cp.col;
+        ctx.beginPath();
+        ctx.roundRect(rx, py - 7.5, tw, 15, 7.5);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.fillText(cp.text, rx + tw / 2, py + 3.5);
+      });
 
-      // X ticks (3 clean non-overlapping ticks on mobile, 5 on desktop)
+      // MA 数值条（图内顶部，悬停时显示悬停位置的值）
+      const vi = hoverIdx !== null ? hoverIdx : slice.length - 1;
+      ctx.font = "600 10px sans-serif";
+      ctx.textAlign = "left";
+      let mx = pad.l + 2;
+      [["ma5", "MA5"], ["ma10", "MA10"], ["ma20", "MA20"]].forEach(([k, label]) => {
+        const txt = `${label} ${fmtP(ma(k, vi))}`;
+        ctx.fillStyle = MA_COLORS[k];
+        ctx.fillText(txt, mx, 11);
+        mx += ctx.measureText(txt).width + 10;
+      });
+
+      // X 轴时间刻度
       ctx.fillStyle = colors.axis;
-      ctx.font = "10.5px sans-serif";
-      const xSteps = isNarrow ? 2 : 4;
+      ctx.font = "10px sans-serif";
+      const xSteps = w < 440 ? 2 : 4;
       for (let t = 0; t <= xSteps; t++) {
         const idx = Math.round((t / xSteps) * (slice.length - 1));
         ctx.textAlign = t === 0 ? "left" : t === xSteps ? "right" : "center";
-        ctx.fillText(slice[idx].time, xAt(idx), h - 6);
+        ctx.fillText(slice[idx].time, t === 0 ? pad.l : t === xSteps ? w - pad.r : xAt(idx), h - 5);
       }
 
+      // 十字光标
       if (hoverIdx !== null && slice[hoverIdx]) {
         const hx = xAt(hoverIdx);
-        const hy = yPrice(slice[hoverIdx].close);
+        const hy = yAt(slice[hoverIdx].close);
         ctx.save();
         ctx.strokeStyle = colors.axis;
         ctx.setLineDash([3, 3]);
@@ -810,75 +819,62 @@ window.AetherCharts = (() => {
         ctx.moveTo(pad.l, hy);
         ctx.lineTo(w - pad.r, hy);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(hx, hy, 4, 0, Math.PI * 2);
-        ctx.fillStyle = slice[hoverIdx].close >= slice[hoverIdx].open ? colors.bull : colors.bear;
-        ctx.fill();
         ctx.restore();
       }
-
-      return { w, h, pad, pw: candleW };
+      return { w, h, pad, pw };
     };
 
-    const fmtVolShort = (v) => {
-      if (v == null || !Number.isFinite(Number(v))) return "--";
-      const n = Number(v);
-      if (n >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
-      if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
-      return `${Math.round(n)}`;
+    const info = (idx) => {
+      const c = slice[idx];
+      if (!c || !opts.onInfo) return;
+      const prev = idx > 0 ? slice[idx - 1].close : c.open;
+      opts.onInfo({ c, prev, pct: prev > 0 ? ((c.close - prev) / prev) * 100 : 0, hover: true });
     };
 
     let geom = draw(null);
-    const handlePointer = (clientX, clientY) => {
+    if (opts.onInfo) {
+      const li = slice.length - 1;
+      const prev = li > 0 ? slice[li - 1].close : slice[li].open;
+      opts.onInfo({ c: slice[li], prev, pct: prev > 0 ? ((slice[li].close - prev) / prev) * 100 : 0, hover: false });
+    }
+
+    let resetTimer = null;
+    const leave = () => {
+      geom = draw(null);
+      if (opts.onInfo) {
+        const li = slice.length - 1;
+        const prev = li > 0 ? slice[li - 1].close : slice[li].open;
+        opts.onInfo({ c: slice[li], prev, pct: prev > 0 ? ((slice[li].close - prev) / prev) * 100 : 0, hover: false });
+      }
+    };
+    const handlePointer = (clientX) => {
       const r = canvas.getBoundingClientRect();
-      const mx = clientX - r.left;
-      const my = clientY - r.top;
-      const ratio = Math.max(0, Math.min(0.999, (mx - geom.pad.l) / geom.pw));
+      const ratio = Math.max(0, Math.min(0.999, (clientX - r.left - geom.pad.l) / geom.pw));
       const idx = Math.floor(ratio * slice.length);
       geom = draw(idx);
-      const c = slice[idx];
-      if (c) {
-        const prevC = idx > 0 ? slice[idx - 1].close : c.open;
-        const pct = prevC > 0 ? ((c.close - prevC) / prevC) * 100 : 0;
-        const pctColor = pct >= 0 ? colors.bull : colors.bear;
-        const mk = visibleMarkers.find((m) => m.time === c.time);
-        placeTooltip(
-          tooltipEl,
-          geom.w,
-          geom.h,
-          mx,
-          my,
-          `<div style="font-weight:800; margin-bottom:2px;">${c.time} <span style="color:${pctColor}; margin-left:6px;">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span></div>
-           <div>开: <b>${c.open}</b> · 收: <b>${c.close}</b></div>
-           <div>高: <b>${c.high}</b> · 低: <b>${c.low}</b></div>
-           <div>成交量: <b>${fmtVolShort(c.volume)}</b></div>
-           ${mk ? `<div style="color:var(--warn);font-weight:700;">★ ${mk.text}</div>` : ""}`
-        );
-      }
+      info(idx);
+      clearTimeout(resetTimer);
     };
 
-    canvas.style.touchAction = "none";
-    canvas.onpointerdown = (ev) => handlePointer(ev.clientX, ev.clientY);
+    canvas.style.touchAction = "pan-y";
+    canvas.onpointerdown = (ev) => handlePointer(ev.clientX);
     canvas.onpointermove = (ev) => {
-      if (ev.pointerType === "mouse" || ev.buttons > 0) handlePointer(ev.clientX, ev.clientY);
+      if (ev.pointerType === "mouse" || ev.buttons > 0) handlePointer(ev.clientX);
     };
-    canvas.onmousemove = (ev) => handlePointer(ev.clientX, ev.clientY);
-    canvas.onclick = (ev) => handlePointer(ev.clientX, ev.clientY);
-    canvas.ontouchstart = (ev) => {
-      if (ev.touches && ev.touches[0]) handlePointer(ev.touches[0].clientX, ev.touches[0].clientY);
-    };
+    canvas.onmouseleave = leave;
+    canvas.ontouchstart = (ev) => ev.touches[0] && handlePointer(ev.touches[0].clientX);
     canvas.ontouchmove = (ev) => {
-      if (ev.touches && ev.touches[0]) {
+      if (ev.touches[0]) {
         ev.preventDefault();
-        handlePointer(ev.touches[0].clientX, ev.touches[0].clientY);
+        handlePointer(ev.touches[0].clientX);
       }
     };
-    canvas.onmouseleave = () => {
-      draw(null);
-      if (tooltipEl) tooltipEl.style.display = "none";
+    canvas.ontouchend = () => {
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(leave, 4000);
     };
   }
+
 
   /* ------------------------------------------------------------------------
      5. 5-Pillar Quantitative Pentagon Radar Chart
