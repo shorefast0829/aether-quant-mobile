@@ -69,6 +69,8 @@
     deviationData: null,
     priceCal: null,
     klineCache: null,
+    klineMemCache: new Map(),
+    demoSymDaily: new Map(),
     pipelineData: null,
     masterOverlayEnabled: false,
     newsItems: [],
@@ -112,8 +114,18 @@
 
   function syncDockGlider(animate = true) {
     const dock = document.getElementById("mainDock");
-    if (!dock) return;
-    driveGlider(document.getElementById("dockGlider"), dock.querySelector(".dock-tab.active"), animate);
+    const glider = document.getElementById("dockGlider");
+    if (!dock || !glider) return;
+    const tabs = [...dock.querySelectorAll(".dock-tab")];
+    const idx = Math.max(0, tabs.findIndex((t) => t.classList.contains("active")));
+    if (!animate || glider.dataset.ready !== "1") glider.style.transition = "none";
+    glider.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+    glider.style.opacity = "1";
+    if (!animate || glider.dataset.ready !== "1") {
+      void glider.offsetWidth;
+      glider.style.transition = "";
+      glider.dataset.ready = "1";
+    }
   }
 
   function syncFilterGlider(container, animate = true) {
@@ -636,12 +648,18 @@
       return { company: { ...base, latest_price: lq?.price ?? base.last_close ?? null, day_change_pct: lq?.change_pct ?? 0, in_watchlist: getDemoWatchlist().includes(sym) } };
     }
     if (url.startsWith("/api/v6/kline/")) {
-      if (!state.demoKlines) state.demoKlines = await loadJson("./demo_data/kline_cache.json").catch(() => ({}));
       const [pathPart, qPart = ""] = url.split("?");
       const sym = decodeURIComponent(pathPart.replace("/api/v6/kline/", "")).toUpperCase();
       const tf = new URLSearchParams(qPart).get("tf") || "1d";
-      const daily = state.demoKlines[sym] || [];
-      return { symbol: sym, candles: resampleDemoCandles(daily, tf), markers: [], latest_price: state.liveQuoteMap[sym]?.price ?? null, note_zh: daily.length ? `手机直连模式：展示 ${tf} 走势` : "暂无离线K线，电脑开机后自动同步" };
+      let daily = state.demoSymDaily.get(sym);
+      if (!daily) {
+        const rows = await loadJson(`./demo_data/klines/${encodeURIComponent(sym)}.json`).catch(() => []);
+        daily = Array.isArray(rows)
+          ? rows.map((r) => Array.isArray(r) ? { time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] || 0 } : r)
+          : [];
+        state.demoSymDaily.set(sym, daily);
+      }
+      return { symbol: sym, candles: resampleDemoCandles(daily, tf), markers: [], latest_price: state.liveQuoteMap[sym]?.price ?? null };
     }
     if (url === "/api/analyze-custom") {
       const body = JSON.parse(options.body || "{}");
@@ -1747,9 +1765,13 @@
     const seq = ++state.klineReqSeq;
     const canvas = document.getElementById("klineCanvas");
     if (!canvas) return;
-    if (!silent) {
-      const ctx = canvas.getContext("2d");
-      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const cacheKey = `${symbol}:${tf}`;
+    const hit = state.klineMemCache.get(cacheKey);
+    if (hit && hit.candles.length && !silent) {
+      state.klineCache = { symbol, tf, raw: hit.candles, markers: hit.markers };
+      drawKline();
+      if (tf !== "5m" && Date.now() - hit.ts < 120000) return;
+    } else if (!silent) {
       document.getElementById("klineInfoBar").textContent = "加载中...";
     }
     try {
@@ -1767,6 +1789,7 @@
         markers = res.markers || [];
       }
       if (seq !== state.klineReqSeq) return;
+      if (candles.length) state.klineMemCache.set(cacheKey, { candles, markers, ts: Date.now() });
       state.klineCache = { symbol, tf, raw: candles, markers };
       drawKline();
     } catch (_) {}
@@ -1836,9 +1859,76 @@
       await loadAndRenderMarkets();
     }
 
-    document.getElementById("mainDock").addEventListener("click", (e) => {
-      const btn = e.target.closest(".dock-tab");
-      if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
+    // Liquid Glass dock: click + smooth 1:1 finger drag-to-scrub (pure GPU translate3d)
+    (() => {
+      const dock = document.getElementById("mainDock");
+      const glider = document.getElementById("dockGlider");
+      if (!dock || !glider) return;
+      const tabs = [...dock.querySelectorAll(".dock-tab")];
+      let dragging = false;
+      let startX = 0;
+      let lastIdx = 0;
+      let moved = false;
+
+      const idxFromX = (clientX) => {
+        const r = dock.getBoundingClientRect();
+        const innerW = Math.max(1, r.width - 10);
+        const rel = Math.max(0, Math.min(innerW - 1, clientX - r.left - 5));
+        const pct = (rel / innerW) * tabs.length;
+        return { clampedPct: Math.max(0, Math.min(tabs.length - 1, pct - 0.5)), idx: Math.max(0, Math.min(tabs.length - 1, Math.floor(pct))) };
+      };
+
+      dock.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        lastIdx = Math.max(0, tabs.findIndex((t) => t.classList.contains("active")));
+        dock.setPointerCapture?.(e.pointerId);
+      });
+      dock.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        if (Math.abs(e.clientX - startX) > 6) {
+          moved = true;
+          glider.classList.add("dragging");
+          const { clampedPct, idx } = idxFromX(e.clientX);
+          glider.style.transform = `translate3d(${clampedPct * 100}%, 0, 0)`;
+          lastIdx = idx;
+        }
+      });
+      const finish = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        glider.classList.remove("dragging");
+        const target = moved ? tabs[lastIdx] : e.target.closest(".dock-tab");
+        if (target && target.dataset.tab) switchTab(target.dataset.tab);
+        else syncDockGlider(true);
+      };
+      dock.addEventListener("pointerup", finish);
+      dock.addEventListener("pointercancel", () => {
+        dragging = false;
+        glider.classList.remove("dragging");
+        syncDockGlider(true);
+      });
+    })();
+
+    // Background idle prefetch so tapping any tab or popular stock is instant (0ms) on mobile
+    const idleRun = window.requestIdleCallback || ((fn) => setTimeout(fn, 600));
+    idleRun(() => {
+      if (state.isDemoMode) {
+        loadJson("./demo_data/company_details.json").then((d) => { if (!state.demoDetails) state.demoDetails = d; }).catch(() => {});
+        ["NVDA", "AAPL", "MSFT", "TSLA", "AMZN", "META"].forEach((s) => {
+          loadJson(`./demo_data/klines/${s}.json`).then((rows) => {
+            if (Array.isArray(rows) && !state.demoSymDaily.has(s)) {
+              state.demoSymDaily.set(s, rows.map((r) => Array.isArray(r) ? { time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] || 0 } : r));
+            }
+          }).catch(() => {});
+        });
+      } else {
+        apiFetch("/api/v8/deviation-report").then((d) => { if (!state.deviationData) state.deviationData = d; }).catch(() => {});
+        apiFetch("/api/v8/global-macro").then((d) => { if (!state.macroData) state.macroData = d; }).catch(() => {});
+        apiFetch("/api/v7/crisis-similarity").then((d) => { if (!state.crisisData) state.crisisData = d; }).catch(() => {});
+      }
     });
     document.getElementById("themeToggleBtn").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
