@@ -89,17 +89,18 @@
         </section>
 
         <!-- ==============================================================
-             2. 自选：独立自选股票板块
+             2. 自选：独立自选股票板块（含单只持仓记录：金额 & 股价）
              ============================================================== -->
         <section id="tab-watchlist" class="tab-view">
           <div style="display:flex; gap:8px;">
             <input id="wlAddInput" type="text" class="lg-input" style="padding:8px 13px; font-size:13px;" placeholder="输入纳指100代码加自选（如 NVDA / AAPL / TSLA）" />
             <button id="wlAddBtn" class="lg-btn lg-btn-primary lg-btn-sm">＋ 添加</button>
           </div>
+          <div id="wlPositionSummary" class="lg-surface" style="padding:10px 14px; display:none;"></div>
           <div class="stock-rows-card">
             <div class="list-col-head">
-              <span>自选名称 / 代码</span>
-              <span>量化目标价</span>
+              <span>自选名称 / 持仓</span>
+              <span>持仓操作</span>
               <span>涨跌幅 / 现价</span>
             </div>
             <div id="watchlistRows"></div>
@@ -128,52 +129,46 @@
         </section>
 
         <!-- ==============================================================
-             4. 因果回测：5步免费公开数据流水线 + 顶级大师策略 + 历史危机回测
+             4. 全球格局：中国大陆直连宏观快讯 + 纳指未来走势评估 + 历史危机相似度
              ============================================================== -->
         <section id="tab-backtest" class="tab-view">
           <div class="lg-surface" style="padding:8px 10px;">
             <div class="filter-pills" id="mastersMainSubTabs">
-              <button class="filter-chip active" data-m-sub="pipeline">因果与回测</button>
-              <button class="filter-chip" data-m-sub="strategies">顶级大师库</button>
+              <button class="filter-chip active" data-m-sub="macro">全球格局</button>
               <button class="filter-chip" data-m-sub="crisis">危机相似度</button>
             </div>
           </div>
 
-          <!-- 二级视图 A：5步免费数据源量化流水线与22年因果回测 -->
-          <div id="m-pane-pipeline">
-            <div class="lg-surface" style="padding:13px; margin-bottom:10px;">
+          <!-- 二级视图 A：全球格局（免代理直连新闻 + 纳指走势评估） -->
+          <div id="m-pane-macro">
+            <div class="lg-surface" style="padding:13px 14px; margin-bottom:8px;">
               <div class="section-head" style="margin-bottom:8px;">
                 <div>
-                  <h3 class="section-title">纳指 100 · 免费公开数据量化闭环</h3>
-                  <div class="section-sub">数据收集 → 数据清洗 → 因果关系 → 选股优化 → 样本外回测</div>
+                  <h3 class="section-title">纳斯达克 100 · 全球格局评估</h3>
+                  <div class="section-sub" id="macroMetaLine">中国大陆直连拉取美联储 / CPI / 非农 / 黄金 / 出口政策</div>
                 </div>
+                <button id="refreshMacroBtn" class="lg-btn lg-btn-sm" style="flex-shrink:0;">↻ 刷新</button>
               </div>
-              <div id="pipelineBacktestCompare" class="thesis-price-3"></div>
-              <div id="pipelineStagesList"></div>
+              <div id="macroScoreBox" class="thesis-price-3" style="margin-bottom:8px;"></div>
+              <div id="macroOutlookBox" class="macro-outlook-box"></div>
+              <div id="macroDimsBox" class="macro-dims-row"></div>
             </div>
+
+            <div class="filter-pills" id="macroFilterTabs" style="margin-bottom:6px; padding:0 2px;">
+              <button class="filter-chip active" data-mc-cat="ALL">全部事件</button>
+              <button class="filter-chip" data-mc-cat="fed">美联储</button>
+              <button class="filter-chip" data-mc-cat="cpi">CPI通胀</button>
+              <button class="filter-chip" data-mc-cat="nfp">非农</button>
+              <button class="filter-chip" data-mc-cat="gold">黄金美债</button>
+              <button class="filter-chip" data-mc-cat="policy">出口关税</button>
+              <button class="filter-chip" data-mc-cat="tech">科技AI</button>
+              <button class="filter-chip" data-mc-cat="geo">地缘</button>
+            </div>
+
+            <div id="macroNewsList" class="stock-rows-card"></div>
           </div>
 
-          <!-- 二级视图 B：八大世界顶级投资大师策略 -->
-          <div id="m-pane-strategies" style="display:none;">
-            <div id="mastersCardGrid" class="master-grid-2"></div>
-
-            <div class="lg-surface" id="masterDetailCard" style="padding:13px; margin-top:10px;">
-              <div class="section-head" style="margin-bottom:6px;">
-                <div>
-                  <h3 class="section-title" id="activeMasterName">请选择一位世界顶级投资大师</h3>
-                  <div class="section-sub" id="activeMasterStyle">查看其对纳斯达克 100 的做多 / 持有 / 做空建议及原因</div>
-                </div>
-              </div>
-              <div class="filter-pills" id="masterStanceTabs" style="margin-bottom:6px;">
-                <button class="filter-chip active" data-stance="LONG">▲ 做多推荐</button>
-                <button class="filter-chip" data-stance="HOLD">● 持有观察</button>
-                <button class="filter-chip" data-stance="SHORT">▼ 做空警示</button>
-              </div>
-              <div id="masterPicksList"></div>
-            </div>
-          </div>
-
-          <!-- 二级视图 C：历史金融危机相似度回测 -->
+          <!-- 二级视图 B：历史金融危机相似度回测 -->
           <div id="m-pane-crisis" style="display:none;">
             <div class="lg-surface" style="padding:13px; margin-bottom:10px;">
               <div class="section-head" style="margin-bottom:6px;">
@@ -219,8 +214,8 @@
         <span>回测改进</span>
       </button>
       <button class="dock-tab" data-tab="backtest">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-        <span>因果回测</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span>全球格局</span>
       </button>
     </nav>
   </div>
@@ -314,6 +309,31 @@
         <button id="closeInfoModalBtn" class="lg-btn lg-btn-sm">✕ 关闭</button>
       </div>
       <div id="infoModalBody" style="font-size:13px; line-height:1.68; color:var(--text-secondary);"></div>
+    </div>
+  </div>
+
+  <!-- 自选股持仓录入弹窗（输入金额与买入股价） -->
+  <div id="posModalBackdrop" class="info-modal-backdrop">
+    <div class="info-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--divider-color);">
+        <h3 id="posModalTitle" style="margin:0; font-size:15.5px; font-weight:800;">录入持仓</h3>
+        <button id="closePosModalBtn" type="button" class="lg-btn lg-btn-sm">✕ 关闭</button>
+      </div>
+      <form id="wlPosForm" class="form-stack">
+        <div>
+          <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">买入总金额 (USD)</label>
+          <input id="wlPosAmountInput" type="number" step="0.01" min="0.01" class="lg-input" placeholder="例如 10000" required />
+        </div>
+        <div>
+          <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">买入成本股价 (USD)</label>
+          <input id="wlPosPriceInput" type="number" step="0.01" min="0.01" class="lg-input" placeholder="例如 140.00" required />
+        </div>
+        <div id="wlPosCalcHint" style="font-size:12px; color:var(--text-secondary); min-height:18px;"></div>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <button type="submit" class="lg-btn lg-btn-primary" style="flex:1;">保存持仓</button>
+          <button id="wlPosDeleteBtn" type="button" class="lg-btn" style="display:none; color:var(--bear);">清除</button>
+        </div>
+      </form>
     </div>
   </div>
 

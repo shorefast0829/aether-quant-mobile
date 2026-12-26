@@ -23,7 +23,7 @@
     markets: "纳指 100 市场",
     watchlist: "自选股票",
     deviation: "回测改进",
-    backtest: "因果与回测",
+    backtest: "全球格局",
   };
 
   /* 22 项基础指标中文释义与投资参考意义字典 */
@@ -60,7 +60,10 @@
     mastersHub: null,
     crisisData: null,
     selectedCrisisId: null,
-    mastersMainSub: "pipeline",
+    mastersMainSub: "macro",
+    macroData: null,
+    macroFilter: "ALL",
+    editingPosSymbol: null,
     selectedMasterId: "buffett_munger",
     masterStance: "LONG",
     deviationData: null,
@@ -289,7 +292,7 @@
 
   function renderTickerLogo(sym) {
     const clean = String(sym || "").toUpperCase().replace(/[^A-Z0-9.-]/g, "");
-    const logoUrl = `https://assets.parqet.com/logos/symbol/${encodeURIComponent(clean)}?format=png`;
+    const logoUrl = `${IS_STATIC_HOST ? "./logos/" : "/static/logos/"}${encodeURIComponent(clean)}.png`;
     return `
       <div class="ticker-logo-wrap" style="background:${avatarColor(clean)};">
         <span>${clean.slice(0, 2)}</span>
@@ -410,6 +413,9 @@
     if (url === "/api/v7/crisis-similarity") return loadJson("./demo_data/crisis_similarity.json");
     if (url === "/api/v8/deviation-report") {
       return loadJson("./demo_data/deviation_report.json").catch(() => ({ ok: false, can_run: false, message_zh: "尚未运行过回测改进。请在电脑端运行。" }));
+    }
+    if (url.startsWith("/api/v8/global-macro")) {
+      return loadJson("./demo_data/global_macro.json").catch(() => ({ items: [], dimensions: [], assessment: { score: 50, verdict_zh: "等待联网", outlook_zh: "正在通过大陆直连拉取最新全球宏观快讯..." } }));
     }
     if (url === "/api/v8/pipeline-overview") {
       return loadJson("./demo_data/pipeline_overview.json").catch(() => ({
@@ -722,16 +728,104 @@
   /* ------------------------------------------------------------------------
      2. 自选页
      ------------------------------------------------------------------------ */
+  function getWlPositions() {
+    try { return JSON.parse(localStorage.getItem("aether_wl_positions") || "{}"); } catch (_) { return {}; }
+  }
+  function saveWlPositions(map) {
+    localStorage.setItem("aether_wl_positions", JSON.stringify(map || {}));
+  }
+  function openPosModal(sym, nameZh, curPrice) {
+    const su = String(sym || "").toUpperCase();
+    state.editingPosSymbol = su;
+    const map = getWlPositions();
+    const ex = map[su] || null;
+    document.getElementById("posModalTitle").textContent = `${nameZh || su} (${su}) 持仓`;
+    const amtEl = document.getElementById("wlPosAmountInput");
+    const prEl = document.getElementById("wlPosPriceInput");
+    const delBtn = document.getElementById("wlPosDeleteBtn");
+    amtEl.value = ex?.amount != null ? ex.amount : "";
+    prEl.value = ex?.price != null ? ex.price : (curPrice > 0 ? Number(curPrice).toFixed(2) : "");
+    delBtn.style.display = ex ? "" : "none";
+    updatePosCalcHint();
+    document.getElementById("posModalBackdrop").classList.add("open");
+  }
+  function updatePosCalcHint() {
+    const hint = document.getElementById("wlPosCalcHint");
+    if (!hint) return;
+    const amt = parseFloat(document.getElementById("wlPosAmountInput")?.value);
+    const pr = parseFloat(document.getElementById("wlPosPriceInput")?.value);
+    if (amt > 0 && pr > 0) {
+      hint.textContent = `折合股数：约 ${(amt / pr).toFixed(4)} 股`;
+    } else {
+      hint.textContent = "输入买入总金额与买入股价后自动计算股数";
+    }
+  }
+
   async function loadAndRenderWatchlist() {
     const el = document.getElementById("watchlistRows");
+    const sumEl = document.getElementById("wlPositionSummary");
     if (!el) return;
     try {
       const data = await apiFetch("/api/v6/watchlist");
       const items = data.items || [];
-      if (state.isDemoMode) await fetchTencentLiveQuotes(items.map((x) => x.symbol));
+      if (state.isDemoMode && items.length) await fetchTencentLiveQuotes(items.map((x) => x.symbol)).catch(() => 0);
+      const posMap = getWlPositions();
+      let totalCost = 0;
+      let totalVal = 0;
+      let posCount = 0;
+
       el.innerHTML =
-        items.map((it) => renderCompactStockRow(it)).join("") ||
+        items
+          .map((it) => {
+            const sym = String(it.symbol || "").toUpperCase();
+            const m = mergeLive(sym, it.latest_price ?? it.last_close, it.day_change_pct ?? 0);
+            const curP = Number(m.price || 0);
+            const pos = posMap[sym];
+            let posLine = "";
+            if (pos && pos.amount > 0 && pos.price > 0) {
+              const shares = pos.amount / pos.price;
+              const mv = curP > 0 ? shares * curP : pos.amount;
+              const pnl = mv - pos.amount;
+              const pnlPct = (pnl / pos.amount) * 100;
+              totalCost += pos.amount;
+              totalVal += mv;
+              posCount++;
+              posLine = `<div class="wl-pos-sub">持仓 $${fmtNum(pos.amount, 0)} · 成本 $${fmtNum(pos.price, 2)} · <b class="${pnlCls(pnl)}">${pnl >= 0 ? "+" : ""}$${fmtNum(pnl, 1)} (${fmtPct(pnlPct, 1)})</b></div>`;
+            }
+            return `
+              <div class="wl-row" data-symbol="${sym}">
+                <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                  ${renderTickerLogo(sym)}
+                  <div style="min-width:0;">
+                    <div style="font-size:13.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${it.name_zh || sym} <span class="text-muted" style="font-size:11px; font-weight:600;">${sym}</span></div>
+                    ${posLine || `<div class="text-muted" style="font-size:11px;">${it.sector || "纳指100"}</div>`}
+                  </div>
+                </div>
+                <button type="button" class="wl-pos-btn ${pos ? "has-pos" : ""}" data-edit-pos="${sym}" data-pos-name="${(it.name_zh || sym).replace(/"/g, "")}" data-pos-price="${curP || ""}">${pos ? "改持仓" : "＋ 持仓"}</button>
+                <div style="text-align:right;">
+                  <div class="${pnlCls(m.chg)}" style="font-size:13.5px; font-weight:800;">${curP > 0 ? fmtNum(curP, 2) : "--"}</div>
+                  <div class="${pnlCls(m.chg)}" style="font-size:11px; font-weight:700;">${fmtPct(m.chg)}</div>
+                </div>
+              </div>`;
+          })
+          .join("") ||
         `<div style="padding:20px; text-align:center;" class="text-muted">暂无自选股，在上方输入美股代码添加</div>`;
+
+      if (sumEl) {
+        if (posCount > 0) {
+          const totalPnl = totalVal - totalCost;
+          const totalPct = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0;
+          sumEl.style.display = "block";
+          sumEl.innerHTML = `
+            <div class="thesis-price-3" style="margin-bottom:0;">
+              <div class="thesis-p-card"><div class="thesis-p-label">持仓总投入 (${posCount}只)</div><div class="thesis-p-val">$${fmtNum(totalCost, 0)}</div></div>
+              <div class="thesis-p-card"><div class="thesis-p-label">当前总市值</div><div class="thesis-p-val">$${fmtNum(totalVal, 0)}</div></div>
+              <div class="thesis-p-card"><div class="thesis-p-label">总浮动盈亏</div><div class="thesis-p-val ${pnlCls(totalPnl)}">${totalPnl >= 0 ? "+" : ""}$${fmtNum(totalPnl, 0)}</div><div class="thesis-p-sub ${pnlCls(totalPnl)}">${fmtPct(totalPct, 2)}</div></div>
+            </div>`;
+        } else {
+          sumEl.style.display = "none";
+        }
+      }
     } catch (err) {
       el.innerHTML = `<div style="padding:16px;" class="text-bear">${err.message}</div>`;
     }
@@ -831,56 +925,147 @@
     }
   }
 
-  async function loadAndRenderPipeline() {
-    const stagesEl = document.getElementById("pipelineStagesList");
-    const cmpEl = document.getElementById("pipelineBacktestCompare");
-    if (!stagesEl) return;
-    if (!state.pipelineData) {
-      stagesEl.innerHTML = `<div class="text-muted" style="padding:14px; text-align:center;">正在加载 5 步免费数据量化流水线...</div>`;
-      state.pipelineData = await apiFetch("/api/v8/pipeline-overview");
-    }
-    const p = state.pipelineData || {};
-    const cmp = p.backtest_comparison || {};
-    const pure = cmp.pure_quant || {};
-    const ov = cmp.master_overlay || {};
-    const spy = cmp.spy_benchmark || {};
+  const MACRO_CATS = [
+    { id: "fed", label: "美联储/利率", weight: 2.4, kw: ["美联储", "鲍威尔", "降息", "加息", "fomc", "利率决议", "点阵图", "缩表", "鸽派", "鹰派", "fed"], bull: ["降息", "鸽派", "暂停加息", "宽松", "结束缩表", "降息预期升温"], bear: ["加息", "鹰派", "推迟降息", "利率维持高位", "收紧", "降息预期降温"] },
+    { id: "cpi", label: "CPI/通胀", weight: 2.0, kw: ["cpi", "pce", "通胀", "核心通胀", "ppi", "物价指数"], bull: ["低于预期", "降温", "回落", "放缓", "受控"], bear: ["高于预期", "反弹", "升温", "顽固", "飙升"] },
+    { id: "nfp", label: "非农/就业", weight: 1.8, kw: ["非农", "失业率", "初请失业金", "adp", "就业数据", "就业报告", "薪资增速"], bull: ["温和", "降温", "低于预期", "软着陆"], bear: ["大幅低于预期", "衰退", "裁员潮", "失业率飙升", "远超预期"] },
+    { id: "gold", label: "黄金/美债", weight: 1.4, kw: ["黄金", "金价", "美债", "国债收益率", "美元指数", "vix", "恐慌指数", "避险"], bull: ["美债收益率下行", "美债收益率下跌", "美元走弱", "vix回落", "避险降温"], bear: ["金价创新高", "避险情绪升温", "美债收益率飙升", "美债收益率上涨", "美元走强", "vix飙升"] },
+    { id: "policy", label: "出口/关税", weight: 2.1, kw: ["关税", "出口管制", "芯片限制", "贸易战", "制裁", "白宫", "特朗普", "商务部", "实体清单", "半导体禁令", "反制"], bull: ["豁免", "达成协议", "缓和", "取消关税", "暂停加征", "放松限制"], bear: ["加征关税", "限制出口", "扩大制裁", "禁令", "贸易摩擦", "报复性", "实体清单"] },
+    { id: "oil", label: "原油/大宗", weight: 1.3, kw: ["原油", "油价", "wti", "布伦特", "opec", "欧佩克", "天然气", "铜价", "航运"], bull: ["油价下跌", "原油下跌", "增产", "回落"], bear: ["油价飙升", "油价大涨", "原油大涨", "减产", "断供"] },
+    { id: "tech", label: "科技/AI/纳指", weight: 2.2, kw: ["纳斯达克", "纳指", "英伟达", "nvidia", "苹果", "微软", "谷歌", "亚马逊", "meta", "特斯拉", "amd", "博通", "半导体", "芯片", "ai", "人工智能", "算力", "美股", "科技股", "标普"], bull: ["创新高", "大涨", "飙升", "超预期", "上调目标", "上调指引", "反弹", "增持", "回购", "收涨", "上涨", "利好"], bear: ["暴跌", "大跌", "跳水", "不及预期", "下调指引", "重挫", "下跌", "收跌", "利空", "抛售", "反垄断"] },
+    { id: "geo", label: "地缘风险", weight: 1.6, kw: ["地缘", "战争", "冲突", "导弹", "空袭", "中东", "伊朗", "以色列", "俄乌", "红海", "霍尔木兹", "停火"], bull: ["停火", "达成和平", "缓和", "撤军"], bear: ["爆发", "局势升级", "冲突升级", "空袭", "袭击", "导弹", "制裁", "封锁"] },
+  ];
 
-    if (cmpEl) {
-      cmpEl.innerHTML = `
-        <div class="thesis-p-card">
-          <div class="thesis-p-label">纯量化 (22年)</div>
-          <div class="thesis-p-val">${pure.cagr_pct != null ? `${fmtNum(pure.cagr_pct, 1)}%` : "12.1%"}</div>
-          <div class="thesis-p-sub">回撤 ${pure.max_drawdown_pct != null ? `${fmtNum(pure.max_drawdown_pct, 1)}%` : "-32.1%"}</div>
-        </div>
-        <div class="thesis-p-card" style="border-color:rgba(16,185,129,0.4);">
-          <div class="thesis-p-label">叠加顶级大师</div>
-          <div class="thesis-p-val text-bull">${ov.cagr_pct != null ? `${fmtNum(ov.cagr_pct, 1)}%` : "13.8%"}</div>
-          <div class="thesis-p-sub text-bull">回撤 ${ov.max_drawdown_pct != null ? `${fmtNum(ov.max_drawdown_pct, 1)}%` : "-23.1%"}</div>
-        </div>
-        <div class="thesis-p-card">
-          <div class="thesis-p-label">SPY 基准</div>
-          <div class="thesis-p-val">${spy.cagr_pct != null ? `${fmtNum(spy.cagr_pct, 1)}%` : "10.2%"}</div>
-          <div class="thesis-p-sub">回撤 ${spy.max_drawdown_pct != null ? `${fmtNum(spy.max_drawdown_pct, 1)}%` : "-55.2%"}</div>
-        </div>
-      `;
-    }
+  function evaluateMacroNewsJS(rawItems) {
+    const seen = new Set();
+    const tagged = [];
+    const dimMap = {};
+    MACRO_CATS.forEach((c) => { dimMap[c.id] = { id: c.id, label: c.label, count: 0, bull: 0, bear: 0, score_sum: 0 }; });
+    rawItems.forEach((row) => {
+      const t = String(row.title || "").trim();
+      const key = t.replace(/[\s，。！？、；："'【】（）()\[\]]/g, "").slice(0, 28);
+      if (t.length < 12 || !key || seen.has(key)) return;
+      const low = t.toLowerCase();
+      const matched = MACRO_CATS.filter((c) => c.kw.some((k) => low.includes(k)));
+      if (!matched.length) return;
+      matched.sort((a, b) => b.weight - a.weight);
+      const pri = matched[0];
+      let bull = 0, bear = 0;
+      matched.forEach((c) => {
+        c.bull.forEach((b) => { if (low.includes(b)) bull++; });
+        c.bear.forEach((s) => { if (low.includes(s) && !low.includes(`避免${s}`) && !low.includes(`防止${s}`)) bear++; });
+      });
+      const sentiment = bull > bear ? "BULL" : bear > bull ? "BEAR" : "NEUTRAL";
+      const delta = sentiment === "BULL" ? Math.min(3, bull - bear) * pri.weight : sentiment === "BEAR" ? -Math.min(3, bear - bull) * pri.weight : 0;
+      seen.add(key);
+      tagged.push({ ...row, category_id: pri.id, category_label: pri.label, sentiment, sentiment_zh: sentiment === "BULL" ? "利好纳指" : sentiment === "BEAR" ? "利空纳指" : "中性观察", score_delta: Number(delta.toFixed(2)) });
+      const d = dimMap[pri.id];
+      d.count++; if (sentiment === "BULL") d.bull++; else if (sentiment === "BEAR") d.bear++;
+      d.score_sum += delta;
+    });
+    tagged.sort((a, b) => String(b.published_bj || "").localeCompare(String(a.published_bj || "")));
+    const capped = Object.values(dimMap).reduce((acc, d) => acc + Math.max(-6, Math.min(6, d.score_sum)), 0);
+    const score = Number(Math.max(15, Math.min(85, 50 + capped * 2.5)).toFixed(1));
+    const verdict = score >= 62 ? "偏多顺风" : score >= 53 ? "温和偏多" : score > 47 ? "多空均衡震荡" : score > 38 ? "温和承压" : "偏空避险";
+    const outlook = score >= 62
+      ? "当前美联储、通胀、政策与科技主线整体偏暖，宏观环境对纳斯达克 100 估值与风险偏好形成支撑。"
+      : score >= 53 ? "全球宏观与科技消息面略占上风，纳斯达克 100 倾向震荡上行，宜控仓跟随强趋势标的。"
+      : score > 47 ? "利好与利空事件力量接近，市场等待下一项关键宏观数据（CPI / 非农 / 美联储表态）打破平衡。"
+      : score > 38 ? "关税、利率预期或避险情绪升温给高估值科技股带来估值压力，短期偏向震荡回踩。"
+      : "多重宏观利空共振（紧缩/通胀/政策或地缘冲击），成长股波动放大，建议降低敞口、优先防御。";
+    const dims = Object.values(dimMap).filter((d) => d.count > 0).map((d) => ({ ...d, score_sum: Number(d.score_sum.toFixed(1)), bias: d.score_sum > 0.5 ? "BULL" : d.score_sum < -0.5 ? "BEAR" : "NEUTRAL" })).sort((a, b) => Math.abs(b.score_sum) - Math.abs(a.score_sum) || b.count - a.count);
+    return {
+      fetched_at_bj: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      network: "手机直连新浪财经 7×24（中国大陆免代理实时拉取）",
+      assessment: { score, verdict_zh: verdict, outlook_zh: outlook, bull_count: tagged.filter((x) => x.sentiment === "BULL").length, bear_count: tagged.filter((x) => x.sentiment === "BEAR").length, neutral_count: tagged.filter((x) => x.sentiment === "NEUTRAL").length, total_matched: tagged.length },
+      dimensions: dims,
+      items: tagged.slice(0, 45),
+    };
+  }
 
-    stagesEl.innerHTML = (p.stages || [])
-      .map(
-        (st) => `
-        <div class="pipeline-step-row">
-          <div class="pipeline-step-num">${st.step}</div>
-          <div style="flex:1; min-width:0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <b style="font-size:13px;">${st.title}</b>
-              <span class="pill-badge pill-bull">${st.status}</span>
-            </div>
-            <div style="font-size:11.8px; color:var(--text-secondary); line-height:1.55; margin-top:3px;">${st.detail}</div>
-          </div>
-        </div>
-      `
-      )
-      .join("");
+  function fetchSinaFlashJsonp(tagId) {
+    return new Promise((resolve) => {
+      const cb = `__aq_sina_${tagId}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const timer = setTimeout(() => { delete window[cb]; resolve([]); }, 7000);
+      window[cb] = (res) => {
+        clearTimeout(timer);
+        delete window[cb];
+        const list = res?.result?.data?.feed?.list || [];
+        resolve(list.map((r) => ({
+          title: String(r.rich_text || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 180),
+          published_bj: String(r.create_time || "").slice(5, 16),
+          source: "新浪财经 7×24",
+          link: r.docurl || "",
+        })));
+      };
+      const sc = document.createElement("script");
+      sc.src = `https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=40&zhibo_id=152&tag_id=${tagId}&type=0&callback=${cb}`;
+      sc.onerror = () => { clearTimeout(timer); delete window[cb]; resolve([]); };
+      document.head.appendChild(sc);
+      setTimeout(() => sc.remove(), 8000);
+    });
+  }
+
+  async function loadAndRenderMacro(force = false) {
+    const listEl = document.getElementById("macroNewsList");
+    if (!listEl) return;
+    if (!state.macroData || force) {
+      listEl.innerHTML = `<div style="padding:18px; text-align:center;" class="text-muted">正在中国大陆直连拉取全球宏观快讯...</div>`;
+      if (state.isDemoMode) {
+        // 手机/静态站直接走新浪 JSONP（完全不依赖反重力、不依赖电脑、不依赖 VPN）
+        const [a, b] = await Promise.all([fetchSinaFlashJsonp(102), fetchSinaFlashJsonp(0)]);
+        const raw = [...a, ...b];
+        if (raw.length) state.macroData = evaluateMacroNewsJS(raw);
+        else state.macroData = await loadJson("./demo_data/global_macro.json").catch(() => null);
+      } else {
+        state.macroData = await apiFetch(`/api/v8/global-macro${force ? "?force=1" : ""}`);
+      }
+    }
+    renderMacroView();
+  }
+
+  function renderMacroView() {
+    const d = state.macroData;
+    const listEl = document.getElementById("macroNewsList");
+    if (!d || !listEl) return;
+    const a = d.assessment || {};
+    const score = Number(a.score ?? 50);
+    const sCls = score >= 53 ? "text-bull" : score <= 47 ? "text-bear" : "";
+
+    const metaEl = document.getElementById("macroMetaLine");
+    if (metaEl) metaEl.textContent = `${d.fetched_at_bj || ""} · ${d.network || "大陆直连"}`;
+
+    const scEl = document.getElementById("macroScoreBox");
+    if (scEl) {
+      scEl.innerHTML = `
+        <div class="thesis-p-card"><div class="thesis-p-label">纳指宏观评估分</div><div class="thesis-p-val ${sCls}">${fmtNum(score, 1)}</div><div class="thesis-p-sub ${sCls}">${a.verdict_zh || "--"}</div></div>
+        <div class="thesis-p-card"><div class="thesis-p-label">利好 / 利空</div><div class="thesis-p-val"><span class="text-bull">${a.bull_count ?? 0}</span> / <span class="text-bear">${a.bear_count ?? 0}</span></div><div class="thesis-p-sub">中性 ${a.neutral_count ?? 0} 条</div></div>
+        <div class="thesis-p-card"><div class="thesis-p-label">重点事件总数</div><div class="thesis-p-val">${a.total_matched ?? 0}</div><div class="thesis-p-sub">8大宏观维度</div></div>`;
+    }
+    const outEl = document.getElementById("macroOutlookBox");
+    if (outEl) outEl.innerHTML = `<b>未来走势评估：</b>${a.outlook_zh || "暂无评估"}`;
+    const dimEl = document.getElementById("macroDimsBox");
+    if (dimEl) {
+      dimEl.innerHTML = (d.dimensions || [])
+        .map((dm) => `<span class="macro-dim-chip ${dm.bias === "BULL" ? "bull" : dm.bias === "BEAR" ? "bear" : ""}">${dm.label} ${dm.count}条${dm.score_sum > 0 ? ` +${dm.score_sum}` : dm.score_sum < 0 ? ` ${dm.score_sum}` : ""}</span>`)
+        .join("");
+    }
+    const all = d.items || [];
+    const filtered = state.macroFilter === "ALL" ? all : all.filter((x) => x.category_id === state.macroFilter);
+    listEl.innerHTML =
+      filtered
+        .map((it) => {
+          const pill = it.sentiment === "BULL" ? "pill-bull" : it.sentiment === "BEAR" ? "pill-bear" : "pill-muted";
+          return `
+            <a class="macro-news-row" href="${it.link || "#"}" target="_blank" rel="noopener noreferrer">
+              <div class="macro-news-title">${it.title}</div>
+              <div class="macro-news-meta">
+                <span><span class="pill-badge ${pill}" style="margin-right:4px;">${it.sentiment_zh}</span>${it.category_label} · ${it.source}</span>
+                <span>${it.published_bj || ""}</span>
+              </div>
+            </a>`;
+        })
+        .join("") || `<div style="padding:18px; text-align:center;" class="text-muted">该分类暂无最新重点快讯</div>`;
   }
 
   function switchMastersMainSub(sub) {
@@ -888,81 +1073,10 @@
     const tabs = document.getElementById("mastersMainSubTabs");
     tabs.querySelectorAll(".filter-chip").forEach((b) => b.classList.toggle("active", b.dataset.mSub === sub));
     requestAnimationFrame(() => syncFilterGlider(tabs, true));
-    document.getElementById("m-pane-pipeline").style.display = sub === "pipeline" ? "block" : "none";
-    document.getElementById("m-pane-strategies").style.display = sub === "strategies" ? "block" : "none";
+    document.getElementById("m-pane-macro").style.display = sub === "macro" ? "block" : "none";
     document.getElementById("m-pane-crisis").style.display = sub === "crisis" ? "block" : "none";
-    if (sub === "pipeline") loadAndRenderPipeline();
-    else if (sub === "strategies") loadAndRenderMasters();
+    if (sub === "macro") loadAndRenderMacro();
     else loadAndRenderCrisis();
-  }
-
-  async function loadAndRenderMasters() {
-    const grid = document.getElementById("mastersCardGrid");
-    if (!grid) return;
-    if (!state.mastersHub) {
-      grid.innerHTML = `<div class="lg-surface text-muted" style="grid-column:span 2; text-align:center;">正在加载八大华尔街大师策略...</div>`;
-      state.mastersHub = await apiFetch("/api/v7/masters-strategies");
-    }
-    const masters = state.mastersHub?.masters || [];
-    if (!masters.length) return;
-    if (!masters.some((m) => m.master_id === state.selectedMasterId)) state.selectedMasterId = masters[0].master_id;
-
-    grid.innerHTML = masters
-      .map(
-        (m) => `
-        <div class="master-card ${m.master_id === state.selectedMasterId ? "active" : ""}" data-select-master="${m.master_id}">
-          <div class="master-card-name">${m.name_zh}</div>
-          <div class="master-card-style">${m.style_tag || m.horizon_label_zh || ""}</div>
-          <div class="master-counts-row">
-            <span class="pill-badge pill-bull">多 ${m.long_count}</span>
-            <span class="pill-badge pill-muted">持 ${m.hold_count}</span>
-            <span class="pill-badge pill-bear">空 ${m.short_count}</span>
-          </div>
-        </div>
-      `
-      )
-      .join("");
-    renderActiveMasterPicks();
-  }
-
-  function renderActiveMasterPicks() {
-    const masters = state.mastersHub?.masters || [];
-    const cur = masters.find((m) => m.master_id === state.selectedMasterId) || masters[0];
-    if (!cur) return;
-
-    document.getElementById("activeMasterName").textContent = cur.name_zh;
-    document.getElementById("activeMasterStyle").textContent = `${cur.style_tag || ""} · ${cur.horizon_label_zh || ""}`;
-    const tabs = document.getElementById("masterStanceTabs");
-    tabs.querySelector('[data-stance="LONG"]').textContent = `▲ 做多推荐 (${cur.long_count})`;
-    tabs.querySelector('[data-stance="HOLD"]').textContent = `● 持有观察 (${cur.hold_count})`;
-    tabs.querySelector('[data-stance="SHORT"]').textContent = `▼ 做空警示 (${cur.short_count})`;
-    requestAnimationFrame(() => syncFilterGlider(tabs, false));
-
-    const picks = state.masterStance === "LONG" ? cur.long_picks : state.masterStance === "SHORT" ? cur.short_picks : cur.hold_picks;
-    document.getElementById("masterPicksList").innerHTML =
-      (picks || [])
-        .map((p) => {
-          const m = mergeLive(p.symbol, p.price, p.change_pct);
-          const stanceBadge =
-            state.masterStance === "LONG"
-              ? `<span class="pill-badge pill-bull">做多 · 信念 ${p.conviction}</span>`
-              : state.masterStance === "SHORT"
-              ? `<span class="pill-badge pill-bear">做空 · 信念 ${p.conviction}</span>`
-              : `<span class="pill-badge pill-muted">持有 · 信念 ${p.conviction}</span>`;
-          return `
-            <div class="master-pick-item" data-symbol="${p.symbol}">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <div><b style="font-size:14px;">${p.name_zh}</b> <span class="text-muted" style="font-size:11.5px;">${p.symbol}</span></div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <span class="${pnlCls(m.chg)}" style="font-size:12.5px; font-weight:700;">${fmtNum(m.price, 2)} (${fmtPct(m.chg)})</span>
-                  ${stanceBadge}
-                </div>
-              </div>
-              <div class="master-pick-reason"><b>为什么：</b>${p.rationale_zh || ""}</div>
-            </div>
-          `;
-        })
-        .join("") || `<div style="padding:18px; text-align:center;" class="text-muted">该大师当前在此方向暂无触发标的</div>`;
   }
 
   async function loadAndRenderCrisis() {
@@ -1677,8 +1791,7 @@
       else if (tabId === "deviation") loadAndRenderDeviation();
       else if (tabId === "backtest") {
         if (state.mastersMainSub === "crisis") loadAndRenderCrisis();
-        else if (state.mastersMainSub === "strategies") loadAndRenderMasters();
-        else loadAndRenderPipeline();
+        else loadAndRenderMacro();
       }
     });
   }
@@ -1776,21 +1889,46 @@
       const btn = e.target.closest(".filter-chip");
       if (btn && btn.dataset.mSub) switchMastersMainSub(btn.dataset.mSub);
     });
-    document.getElementById("mastersCardGrid").addEventListener("click", (e) => {
-      const card = e.target.closest("[data-select-master]");
-      if (!card) return;
-      state.selectedMasterId = card.dataset.selectMaster;
-      document.querySelectorAll(".master-card").forEach((c) => c.classList.toggle("active", c === card));
-      renderActiveMasterPicks();
-      document.getElementById("masterDetailCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    document.getElementById("refreshMacroBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true; btn.textContent = "刷新中";
+      try { await loadAndRenderMacro(true); } finally { btn.disabled = false; btn.textContent = "↻ 刷新"; }
     });
-    document.getElementById("masterStanceTabs").addEventListener("click", (e) => {
+    document.getElementById("macroFilterTabs")?.addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-chip");
-      if (!btn) return;
-      state.masterStance = btn.dataset.stance;
-      document.querySelectorAll("#masterStanceTabs .filter-chip").forEach((b) => b.classList.toggle("active", b === btn));
-      syncFilterGlider(document.getElementById("masterStanceTabs"), true);
-      renderActiveMasterPicks();
+      if (!btn || !btn.dataset.mcCat) return;
+      state.macroFilter = btn.dataset.mcCat;
+      document.querySelectorAll("#macroFilterTabs .filter-chip").forEach((b) => b.classList.toggle("active", b === btn));
+      syncFilterGlider(document.getElementById("macroFilterTabs"), true);
+      renderMacroView();
+    });
+    document.getElementById("wlPosAmountInput")?.addEventListener("input", updatePosCalcHint);
+    document.getElementById("wlPosPriceInput")?.addEventListener("input", updatePosCalcHint);
+    document.getElementById("closePosModalBtn")?.addEventListener("click", () => document.getElementById("posModalBackdrop").classList.remove("open"));
+    document.getElementById("posModalBackdrop")?.addEventListener("click", (e) => {
+      if (e.target.id === "posModalBackdrop") document.getElementById("posModalBackdrop").classList.remove("open");
+    });
+    document.getElementById("wlPosForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const sym = state.editingPosSymbol;
+      if (!sym) return;
+      const amount = parseFloat(document.getElementById("wlPosAmountInput").value);
+      const price = parseFloat(document.getElementById("wlPosPriceInput").value);
+      if (!(amount > 0) || !(price > 0)) return;
+      const map = getWlPositions();
+      map[sym] = { amount, price, updated_at: Date.now() };
+      saveWlPositions(map);
+      document.getElementById("posModalBackdrop").classList.remove("open");
+      loadAndRenderWatchlist();
+    });
+    document.getElementById("wlPosDeleteBtn")?.addEventListener("click", () => {
+      const sym = state.editingPosSymbol;
+      if (!sym) return;
+      const map = getWlPositions();
+      delete map[sym];
+      saveWlPositions(map);
+      document.getElementById("posModalBackdrop").classList.remove("open");
+      loadAndRenderWatchlist();
     });
     document.getElementById("crisisRankList").addEventListener("click", (e) => {
       const item = e.target.closest("[data-select-crisis]");
@@ -1868,6 +2006,12 @@
         const open = box.style.display === "none";
         box.style.display = open ? "grid" : "none";
         moreBtn.textContent = open ? "收起 ▴" : moreBtn.dataset.label;
+        return;
+      }
+      const posBtn = e.target.closest("[data-edit-pos]");
+      if (posBtn) {
+        e.stopPropagation();
+        openPosModal(posBtn.dataset.editPos, posBtn.dataset.posName, parseFloat(posBtn.dataset.posPrice));
         return;
       }
       const symEl = e.target.closest("[data-symbol]");
